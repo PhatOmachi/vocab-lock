@@ -341,8 +341,10 @@ function fillSettingsForm() {
   $('#sPauseMedia').checked = s.pauseMedia !== false;
   $('#sAiFill').checked = !!s.aiAutoFill;
   $('#sAiGrade').checked = !!s.aiGrade;
+  $('#sNoThink').checked = s.aiNoThink !== false;
   $('#sVoice').checked = !!s.voiceAnswer;
   $('#tStyle').value = s.translateStyle || 'natural';
+  $('#tTrigger').value = s.translateTrigger || 'altdblclick';
   // Ô đang gõ thì không ghi đè để con trỏ khỏi nhảy
   if (document.activeElement !== $('#tInstr')) $('#tInstr').value = s.translateInstructions || '';
   if (document.activeElement !== $('#tTemplate')) $('#tTemplate').value = s.translateTemplate || '';
@@ -374,8 +376,10 @@ async function saveSettings(patch = {}) {
     pauseMedia: $('#sPauseMedia').checked,
     aiAutoFill: $('#sAiFill').checked,
     aiGrade: $('#sAiGrade').checked,
+    aiNoThink: $('#sNoThink').checked,
     voiceAnswer: $('#sVoice').checked,
     translateStyle: $('#tStyle').value || 'natural',
+    translateTrigger: $('#tTrigger').value || 'altdblclick',
     translateInstructions: VL.cleanText($('#tInstr').value, 1000),
     translateTemplate: VL.cleanText($('#tTemplate').value, 4000),
     quickTranslate: $('#tQuick').checked,
@@ -393,7 +397,7 @@ async function saveSettings(patch = {}) {
   flagTimer = setTimeout(() => flag('success', 'Đã lưu thay đổi'), 250);
 }
 
-for (const id of ['sEnabled', 'sPauseMedia', 'sAccents', 'sAccent', 'sAutoSpeak', 'sAiFill', 'sAiGrade', 'sVoice']) {
+for (const id of ['sEnabled', 'sPauseMedia', 'sAccents', 'sAccent', 'sAutoSpeak', 'sAiFill', 'sAiGrade', 'sNoThink', 'sVoice']) {
   $('#' + id).addEventListener('change', () => saveSettings());
 }
 for (const id of ['sMin', 'sMax', 'sAuto']) {
@@ -445,9 +449,19 @@ for (const [id, st] of Object.entries(VL.TRANSLATE_STYLES || {})) {
   o.dataset.desc = st.desc;
   $('#tStyle').append(o);
 }
+const TRANSLATE_TRIGGERS = VL.TRANSLATE_TRIGGERS || {
+  altdblclick: { label: 'Giữ Alt + nhấp đúp vào từ', desc: 'Mặc định — ít khi bấm nhầm' },
+  ctrldouble: { label: 'Nhấn Ctrl 2 lần khi đang bôi đen', desc: 'Không cần chuột' },
+  off: { label: 'Tắt', desc: 'Chỉ dùng nút ✨, chuột phải hoặc phím tắt' }
+};
+for (const [id, tr] of Object.entries(TRANSLATE_TRIGGERS)) {
+  const o = el('option', { value: id, textContent: tr.label });
+  o.dataset.desc = tr.desc || '';
+  $('#tTrigger').append(o);
+}
 
 // Dropdown kiểu Atlassian thay cho select / datalist mặc định của trình duyệt
-for (const id of ['lPreset', 'lFormat', 'sAccent', 'dModel', 'tStyle']) UISelect.enhance($('#' + id));
+for (const id of ['lPreset', 'lFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger']) UISelect.enhance($('#' + id));
 const modelCombo = UISelect.combobox($('#lModel'), {
   getItems: () => [...$('#lModels').options].map((o) => ({ value: o.value, label: o.value, desc: o.label && o.label !== o.value ? o.label : '' })),
   emptyText: 'Chưa có danh sách — bấm “Tải danh sách” để lấy các model đang có.'
@@ -667,7 +681,7 @@ function renderTranslateUi() {
   lz.textContent = ready ? `Sẵn sàng · ${caps.llmName}` : 'Chưa cấu hình';
   lz.className = `lz ${ready ? 'success' : ''}`;
   $('#tNeed').hidden = ready;
-  for (const sel of ['#tStyle', '#tInstr', '#tTemplate', '#tTry', '#tUseDefault', '#tResetDefault', '#tQuick', '#tApplyFill', '#tTryBtn', '#tStyle-dd']) {
+  for (const sel of ['#tStyle', '#tTrigger', '#tInstr', '#tTemplate', '#tTry', '#tUseDefault', '#tResetDefault', '#tQuick', '#tApplyFill', '#tTryBtn', '#tStyle-dd', '#tTrigger-dd']) {
     const n = $(sel);
     if (n) n.disabled = !ready;
   }
@@ -682,7 +696,7 @@ const saveTranslateText = () => {
   }), 400);
 };
 for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', saveTranslateText);
-for (const id of ['tStyle', 'tQuick', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
+for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
 
 $('#tUseDefault').addEventListener('click', () => {
   $('#tTemplate').value = VL.DEFAULT_TRANSLATE_TEMPLATE || '';
@@ -692,6 +706,38 @@ $('#tResetDefault').addEventListener('click', () => {
   $('#tTemplate').value = '';
   saveSettings({ translateTemplate: '' });
 });
+
+/* ---------- phím tắt bàn phím ---------- */
+const SHORTCUT_ROWS = [
+  ['translate-selection', '#scTranslate'],
+  ['save-selection', '#scSave']
+];
+
+async function renderShortcuts() {
+  let cmds = [];
+  try { cmds = await chrome.commands.getAll(); } catch (e) { cmds = []; }
+  const byName = new Map((cmds || []).map((c) => [c.name, c]));
+  for (const [name, sel] of SHORTCUT_ROWS) {
+    const box = $(sel);
+    if (!box) continue;
+    box.textContent = '';
+    const sc = byName.get(name);
+    const raw = sc && sc.shortcut ? String(sc.shortcut).trim() : '';
+    if (!raw) {
+      box.append(el('span', { className: 'sc-empty', textContent: 'Chưa đặt' }),
+        el('span', { className: 'sc-warn', textContent: 'Phím bị trùng hoặc chưa gán' }));
+      continue;
+    }
+    for (const part of raw.split(/\s*\+\s*/)) box.append(el('kbd', { textContent: part }));
+  }
+}
+
+$('#tShortcutBtn').addEventListener('click', () => {
+  const url = navigator.userAgent.includes('Edg/') ? 'edge://extensions/shortcuts' : 'chrome://extensions/shortcuts';
+  chrome.tabs.create({ url });
+});
+window.addEventListener('focus', renderShortcuts);
+renderShortcuts();
 
 /** Dựng phần "chi tiết" theo mẫu dịch: dòng "Nhãn: giá trị" thì in đậm nhãn */
 function detailNode(text) {

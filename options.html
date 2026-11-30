@@ -154,6 +154,8 @@
                 <span class="toggle"><input type="checkbox" id="sAiFill" aria-label="Tự điền khi lưu từ"><span class="track"></span></span></div>
               <div class="setting"><div><div class="t">Chấm mềm câu trả lời</div><div class="d">Khi bạn trả lời khác chữ nhưng đúng ý (từ đồng nghĩa, diễn đạt khác) thì AI vẫn tính là đúng.</div></div>
                 <span class="toggle"><input type="checkbox" id="sAiGrade" aria-label="Chấm mềm câu trả lời"><span class="track"></span></span></div>
+              <div class="setting"><div><div class="t">Tắt suy nghĩ để trả lời nhanh hơn</div><div class="d">Yêu cầu model bỏ qua bước suy nghĩ (reasoning). Nhà cung cấp không hỗ trợ thì tự bỏ qua.</div></div>
+                <span class="toggle"><input type="checkbox" id="sNoThink" aria-label="Tắt suy nghĩ để trả lời nhanh hơn"><span class="track"></span></span></div>
               <div class="small subtlest">Kiểu câu hỏi “Điền vào chỗ trống” sẽ dùng AI để tạo câu mới mỗi lần — bật ở <a href="#settings">Cài đặt chung</a>.</div>
             </div>
           </div>
@@ -186,10 +188,24 @@
             </div>
             <div class="divider"></div>
             <div class="uses">
-              <div class="setting"><div><div class="t">Hiện nút Dịch khi bôi đen chữ</div><div class="d">Nút nhỏ hiện cạnh chữ bạn bôi đen; bấm để dịch nhanh. Chuột phải hoặc Alt + Shift + T cũng dùng được.</div></div>
+              <div class="setting"><div><div class="t">Hiện nút Dịch khi bôi đen chữ</div><div class="d">Nút nhỏ hiện cạnh chữ bạn bôi đen; bấm để dịch nhanh. Chuột phải hoặc Alt + Q cũng dùng được.</div></div>
                 <span class="toggle"><input type="checkbox" id="tQuick" aria-label="Hiện nút Dịch khi bôi đen chữ"><span class="track"></span></span></div>
               <div class="setting"><div><div class="t">Áp dụng phong cách khi tự điền lưu từ</div><div class="d">“Tự điền khi lưu từ” sẽ dịch theo phong cách đã chọn ở trên.</div></div>
                 <span class="toggle"><input type="checkbox" id="tApplyFill" aria-label="Áp dụng phong cách khi tự điền lưu từ"><span class="track"></span></span></div>
+            </div>
+            <div class="divider"></div>
+            <div class="field">
+              <label class="flabel" for="tTrigger">Cách gọi dịch nhanh</label>
+              <div class="tf"><select id="tTrigger"></select></div>
+            </div>
+            <div class="field">
+              <div class="flabel">Phím tắt bàn phím</div>
+              <div class="sc-row">
+                <div class="sc-item"><span class="sc-name">Dịch nhanh</span><span class="sc-keys" id="scTranslate"></span></div>
+                <div class="sc-item"><span class="sc-name">Lưu từ</span><span class="sc-keys" id="scSave"></span></div>
+                <button class="btn subtle" id="tShortcutBtn" type="button"><span data-icon="key"></span><span>Đổi phím tắt</span></button>
+              </div>
+              <div class="helper">Phím tắt dùng được trên mọi trang web. Bấm “Đổi phím tắt” để chỉnh trong trang cài đặt của trình duyệt.</div>
             </div>
             <div class="divider"></div>
             <div class="field">

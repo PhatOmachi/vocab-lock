@@ -25,7 +25,9 @@ var VL = (() => {
     translateInstructions: '',      // hướng dẫn thêm do người dùng tự viết (tối đa 1000 ký tự)
     translateTemplate: '',          // '' = dùng DEFAULT_TRANSLATE_TEMPLATE
     quickTranslate: true,           // hiện nút Dịch nhỏ cạnh chữ vừa bôi đen (khi đã cấu hình AI)
-    translateApplyToFill: true      // áp dụng phong cách dịch cho "Tự điền khi lưu từ"
+    translateApplyToFill: true,     // áp dụng phong cách dịch cho "Tự điền khi lưu từ"
+    translateTrigger: 'altdblclick', // 'altdblclick' = giữ Alt + nhấp đúp vào từ; 'ctrldouble' = nhấn Ctrl 2 lần khi đang bôi đen; 'off'
+    aiNoThink: true                 // AI: yêu cầu model tắt/giảm "suy nghĩ" để trả lời nhanh hơn
   };
 
   /** Nhà cung cấp AI có sẵn — chỉ để điền nhanh, Base URL / model sửa tự do được */
@@ -72,6 +74,13 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
   /** Mẫu dịch đang dùng: mẫu người dùng tự viết, để trống thì dùng mẫu mặc định */
   function translateTemplate(s) { const t = String((s && s.translateTemplate) || '').trim(); return t || DEFAULT_TRANSLATE_TEMPLATE; }
 
+  /** Cách gọi dịch nhanh — nhãn + mô tả hiển thị bằng tiếng Việt */
+  const TRANSLATE_TRIGGERS = {
+    altdblclick: { label: 'Giữ Alt + nhấp đúp vào từ', desc: 'Mặc định — ít khi bấm nhầm' },
+    ctrldouble: { label: 'Nhấn Ctrl 2 lần khi đang bôi đen', desc: 'Không cần chuột' },
+    off: { label: 'Tắt', desc: 'Chỉ dùng nút ✨, chuột phải hoặc phím tắt' }
+  };
+
   /** Tên hiển thị của nhà cung cấp: tên preset nếu dùng URL mặc định, không thì lấy tên miền */
   function llmName(cfg) {
     if (!cfg || !cfg.baseUrl) return 'AI';
@@ -92,6 +101,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     s = s || {};
     const out = { ...DEFAULT_SETTINGS, ...s, modes: { ...DEFAULT_MODES, ...(s.modes || {}) } };
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = 'natural';
+    if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = 'altdblclick';
     return out;
   }
 
@@ -370,7 +380,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
 
   return {
     DEFAULT_SETTINGS, DEFAULT_MODES, MODE_LABELS, EXTRA_FIELDS, LLM_FORMATS, LLM_PRESETS, llmName, normSettings,
-    TRANSLATE_STYLES, DEFAULT_TRANSLATE_TEMPLATE, translateTemplate,
+    TRANSLATE_STYLES, DEFAULT_TRANSLATE_TEMPLATE, translateTemplate, TRANSLATE_TRIGGERS,
     fold, norm, meanings, check, normEn, checkEn, findInSentence, mask, clean, cleanText, key, uid, newWord, getAll,
     pronFor, makeSpeaker, icon, speakerIcon, TABLE_COLS, COL_LABELS, parseWordTable, csvCell
   };

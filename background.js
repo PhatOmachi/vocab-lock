@@ -307,15 +307,76 @@ function pickDefaultModel(models) {
 
 const SYSTEM = 'You help a Vietnamese learner of English. Always reply with ONE valid JSON object and nothing else.';
 
+/** Các cặp baseUrl|model đã biết là không nhận tham số tắt suy nghĩ — lần sau bỏ qua */
+const noThinkUnsupported = new Set();
+const noThinkKey = (c) => `${c.baseUrl}|${c.model}`;
+// Lưu vào storage.session để service worker khởi động lại không phải thử lại (mất khi đóng trình duyệt)
+let noThinkLoaded = null;
+function loadNoThink() {
+  if (!noThinkLoaded) {
+    noThinkLoaded = chrome.storage.session.get('noThinkOff')
+      .then((d) => { for (const k of d.noThinkOff || []) noThinkUnsupported.add(k); })
+      .catch(() => {});
+  }
+  return noThinkLoaded;
+}
+function markNoThink(k) {
+  noThinkUnsupported.add(k);
+  chrome.storage.session.set({ noThinkOff: [...noThinkUnsupported] }).catch(() => {});
+}
+function resetNoThink() {
+  noThinkUnsupported.clear();
+  chrome.storage.session.remove('noThinkOff').catch(() => {});
+}
+
+/** Tham số "tắt/giảm suy nghĩ" theo nhà cung cấp; {} = không gửi gì */
+function noThinkParams(c) {
+  const model = c.model || '';
+  if (c.format === 'gemini') {
+    if (/gemini-3/i.test(model)) return { thinkingConfig: { thinkingLevel: 'low' } };
+    return { thinkingConfig: { thinkingBudget: /pro/i.test(model) ? 128 : 0 } }; // 2.5 Pro không cho tắt hẳn
+  }
+  if (c.format !== 'openai') return {};
+
+  let host = '';
+  try { host = new URL(c.baseUrl).hostname.toLowerCase(); } catch (e) { return {}; }
+  if (host === 'api.openai.com') {
+    if (!/^(o\d|gpt-5)/i.test(model)) return {};
+    return { reasoning_effort: /^gpt-5/i.test(model) ? 'minimal' : 'low' };
+  }
+  if (host === 'openrouter.ai') return { reasoning: { effort: 'low' } };
+  if (host === 'api.deepseek.com') return { thinking: { type: 'disabled' } };
+  if (host === 'api.groq.com') {
+    if (!/qwen|gpt-oss|deepseek/i.test(model)) return {};
+    return { reasoning_effort: /gpt-oss/i.test(model) ? 'low' : 'none' };
+  }
+  return { reasoning_effort: 'low' };
+}
+
 /** Gửi 1 prompt, trả về chữ model trả lời — hỗ trợ 3 định dạng API */
 async function llmCall(c, prompt, timeout) {
+  const settings = await getSettings();
+  await loadNoThink();
+  const nk = noThinkKey(c);
+  const think = settings.aiNoThink && !noThinkUnsupported.has(nk) ? noThinkParams(c) : {};
+  const hasThink = Object.keys(think).length > 0;
+
   if (c.format === 'gemini') {
     const path = `/models/${encodeURIComponent(c.model)}:generateContent`;
-    let { res, text } = await callApi(c, path, post({
+    const generationConfig = { responseMimeType: 'application/json', temperature: 0.3 };
+    if (hasThink) generationConfig.thinkingConfig = think.thinkingConfig;
+    const gBody = () => post({
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
-    }), timeout);
+      generationConfig
+    });
+    let { res, text } = await callApi(c, path, gBody(), timeout);
+    // Model không nhận thinkingConfig -> thử lại bỏ nó (giữ JSON mode), ghi nhớ nếu được
+    if (res.status === 400 && hasThink && !/api[ _-]?key/i.test(text)) {
+      delete generationConfig.thinkingConfig;
+      ({ res, text } = await callApi(c, path, gBody(), timeout));
+      if (res.ok) markNoThink(nk);
+    }
     if (res.status === 400 && !/api[ _-]?key/i.test(text)) {
       ({ res, text } = await callApi(c, path, post({ contents: [{ role: 'user', parts: [{ text: `${SYSTEM}\n\n${prompt}` }] }] }), timeout));
     }
@@ -337,8 +398,14 @@ async function llmCall(c, prompt, timeout) {
   // OpenAI-compatible: OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio, vLLM...
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }];
   // stream:false để router/proxy (9router, LiteLLM…) trả về JSON thường; nếu vẫn stream thì extractText đọc được
+  const fullBody = { model: c.model, messages, stream: false, temperature: 0.3, response_format: { type: 'json_object' } };
   let { res, text } = await callApi(c, '/chat/completions',
-    post({ model: c.model, messages, stream: false, temperature: 0.3, response_format: { type: 'json_object' } }), timeout);
+    post(hasThink ? { ...fullBody, ...think } : fullBody), timeout);
+  // Tham số tắt suy nghĩ có thể bị nhà cung cấp từ chối -> thử lại bỏ chúng, ghi nhớ nếu thành công
+  if ((res.status === 400 || res.status === 422) && hasThink) {
+    ({ res, text } = await callApi(c, '/chat/completions', post(fullBody), timeout));
+    if (res.ok) markNoThink(nk);
+  }
   // Một số model / nhà cung cấp không nhận temperature hoặc response_format -> gửi bản tối giản
   if (res.status === 400 || res.status === 422) {
     ({ res, text } = await callApi(c, '/chat/completions', post({ model: c.model, messages, stream: false }), timeout));
@@ -1068,6 +1135,7 @@ const handlers = {
         if (c.format === 'gemini') c.model = pickDefaultModel(models);
         if (!c.model) return { ok: false, code: 'need-model', error: 'Chọn hoặc gõ tên model rồi bấm lưu lại.', models };
       }
+      resetNoThink();
       await testLlm(c);
       await saveSecrets({ llm: c });
       await refreshCaps();
@@ -1078,6 +1146,7 @@ const handlers = {
   },
 
   async clearLlm() {
+    resetNoThink();
     await saveSecrets({ llm: null });
     await refreshCaps();
     return { ok: true };

@@ -331,6 +331,16 @@ td .exvi{font-size:12px;line-height:16px;color:var(--text-subtlest);margin-top:1
 .t-preview .t-ex-en{font-style:italic}
 .t-preview .t-ex-vi{margin-top:1px}
 
+/* phím tắt + chip kbd trong thẻ dịch */
+.sc-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;max-width:640px}
+.sc-item{display:flex;align-items:center;gap:8px}
+.sc-name{font-size:12px;line-height:16px;color:var(--text-subtlest);min-width:64px}
+.sc-keys{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+.sc-keys kbd{border:1px solid var(--border);border-bottom-width:2px;background:var(--surface);padding:1px 6px;border-radius:4px;
+  font-size:11px;line-height:18px;color:var(--text)}
+.sc-empty{font-size:12px;line-height:16px;color:var(--text-subtlest)}
+.sc-warn{font-size:11px;line-height:16px;padding:0 6px;border-radius:3px;background:var(--warning-bg);color:var(--warning-text)}
+
 @media (max-width:820px){
   .layout{grid-template-columns:1fr}
   .sidenav{position:static;height:auto;display:flex;gap:4px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);padding:8px}

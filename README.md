@@ -64,7 +64,7 @@ Có mô hình AI thì bật thêm:
 - **Chấm mềm:** trả lời khác chữ nhưng đúng ý vẫn được tính đúng; có nút thêm cách hiểu đó vào nghĩa.
 - **Điền vào chỗ trống:** tạo câu mới mỗi lần hỏi.
 
-Mẹo: nên chọn model nhỏ, nhanh (bản flash / mini / haiku…) vì việc này đơn giản. Model “suy nghĩ” (reasoning) vẫn chạy được nhưng chậm hơn.
+Mẹo: nên chọn model nhỏ, nhanh (bản flash / mini / haiku…) vì việc này đơn giản. Model “suy nghĩ” (reasoning) vẫn chạy được nhưng chậm hơn — bật **Tắt suy nghĩ để trả lời nhanh hơn** để yêu cầu model bỏ qua bước suy nghĩ (nhà cung cấp không hỗ trợ thì tự bỏ qua).
 Ollama: cần đặt biến môi trường `OLLAMA_ORIGINS=chrome-extension://*` rồi khởi động lại Ollama thì extension mới gọi được.
 
 **Deepgram** — tạo key tại https://console.deepgram.com
@@ -81,13 +81,23 @@ Cần cấu hình **Mô hình AI** ở trên. Bôi đen một từ, cụm từ h
 
 - Bấm nút **Dịch** nhỏ hiện cạnh chữ vừa bôi đen (bật/tắt ở Quản lý → AI & giọng nói), hoặc
 - Chuột phải → **Dịch "…" bằng AI (Vocab Lock)**, hoặc
-- Nhấn **Alt + Shift + T**.
+- Nhấn **Alt + Q**, hoặc
+- **Giữ Alt và nhấp đúp** vào một từ (mặc định) — hoặc **nhấn Ctrl 2 lần** khi đang bôi đen chữ.
+
+Chọn cách gọi dịch nhanh (Alt + nhấp đúp, Ctrl 2 lần, hoặc tắt) ở **Quản lý → AI & giọng nói → Dịch & học cùng AI → Cách gọi dịch nhanh**.
 
 Kết quả hiện trong một bong bóng nhỏ: nghĩa đúng ngữ cảnh (từ/cụm từ) hoặc bản dịch (câu), phần chi tiết theo **mẫu dịch**, câu ví dụ, cùng vài từ đáng học trong câu. Trong bong bóng có:
 
 - **Lưu vào danh sách** — mở hộp lưu từ với nghĩa, ngữ cảnh và thông tin AI đã điền sẵn (bạn kiểm tra rồi lưu).
 - **Giải thích thêm** — nghĩa/sắc thái, cụm từ hay đi kèm, từ đồng nghĩa, lỗi thường gặp và ví dụ. Nút này cũng có ở màn hình trả lời đúng.
 - **Sao chép** — copy kết quả.
+
+### Phím tắt
+
+- **Alt + Q** — dịch chữ đang bôi đen bằng AI.
+- **Alt + Shift + S** — lưu từ đang bôi đen vào Vocab Lock.
+
+Xem phím tắt hiện tại và đổi phím tại **Quản lý → AI & giọng nói → Dịch & học cùng AI → Phím tắt bàn phím → Đổi phím tắt** (mở trang `chrome://extensions/shortcuts` hoặc `edge://extensions/shortcuts`). Nếu phím hiện “Chưa đặt”, nghĩa là phím bị trùng với phím khác hoặc chưa được gán — đổi lại ở trang đó. Phím tắt có hiệu lực trên mọi trang web.
 
 ### Phong cách dịch
 

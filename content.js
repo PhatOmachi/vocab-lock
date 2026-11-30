@@ -214,6 +214,7 @@
   let saveBox = null;
   let quickEl = null, quickData = null, quickTimer = null; // nút dịch nhanh cạnh chữ bôi đen
   let tr = null;        // bong bóng dịch nhanh
+  let ctrlDown = false, ctrlClean = false, ctrlTapAt = 0; // theo dõi "nhấn Ctrl 2 lần" để dịch
   let settings = VL.normSettings();
   let caps = { llm: false, llmName: 'AI', deepgram: false, mic: false };
   const aiName = () => caps.llmName || 'AI';
@@ -1032,6 +1033,18 @@
     return !!((host && path.includes(host)) || inUiNode(e.target));
   };
 
+  /** Đang ở trong ô nhập / trình soạn thảo không? (input, textarea, select, contentEditable) */
+  function inEditable(target) {
+    const ae = document.activeElement;
+    if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return true;
+    let n = target;
+    if (n && n.nodeType === 3) n = n.parentElement;
+    for (let i = 0; i < 5 && n; i++, n = n.parentElement) {
+      if (n.nodeType === 1 && (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName) || n.isContentEditable)) return true;
+    }
+    return false;
+  }
+
   function hideQuick() {
     clearTimeout(quickTimer);
     quickTimer = null;
@@ -1064,11 +1077,7 @@
     } catch (err) { return; }
     if (inUiNode(range.commonAncestorContainer)) return;
     // Đang gõ trong ô nhập / trình soạn thảo thì không hiện nút (tránh vướng khi bôi đen để sửa chữ)
-    const ae = document.activeElement;
-    if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
-    let an = range.commonAncestorContainer;
-    if (an && an.nodeType === 3) an = an.parentElement;
-    if (an && an.isContentEditable) return;
+    if (inEditable(range.commonAncestorContainer)) return;
     const raw = String(sel).trim();
     if (!raw || raw.length > 1000) return;
     const text = VL.clean(raw, 1000);
@@ -1101,7 +1110,85 @@
     quickTimer = setTimeout(hideQuick, 6000);
   }
 
+  /** Gom dữ liệu vùng đang bôi đen để dịch (null nếu không dùng được) */
+  function selectionPayload() {
+    let sel, range;
+    try {
+      sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+      range = sel.getRangeAt(0);
+    } catch (err) { return null; }
+    if (inUiNode(range.commonAncestorContainer)) return null;
+    if (inEditable(range.commonAncestorContainer)) return null;
+    const raw = String(sel).trim();
+    if (!raw || raw.length > 1000) return null;
+    const text = VL.clean(raw, 1000);
+    if (!text) return null;
+    const rects = range.getClientRects();
+    const rr = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+    if (!rr || (!rr.width && !rr.height)) return null;
+    return { text, context: selectionContext(text), rect: { left: rr.left, top: rr.top, right: rr.right, bottom: rr.bottom } };
+  }
+
+  /** Dịch vùng đang bôi đen; trả về true nếu đã mở bong bóng */
+  function translateSelection() {
+    const d = selectionPayload();
+    if (!d) return false;
+    hideQuick();
+    openTranslate(d.text, { context: d.context, rect: d.rect });
+    return true;
+  }
+
+  /** Giữ Alt + nhấp đúp vào từ */
+  function onDocDblClick(e) {
+    if ((settings.translateTrigger || 'altdblclick') !== 'altdblclick') return;
+    if (!e.altKey || lock || saveBox || !caps.llm) return;
+    if (eventInUi(e)) return;
+    if (inEditable(e.target)) return;
+    if (!translateSelection()) return;
+    e.preventDefault();
+  }
+
+  function resetCtrlTap() {
+    ctrlDown = false;
+    ctrlClean = false;
+    ctrlTapAt = 0;
+  }
+
+  /** Nhấn Ctrl 2 lần liên tiếp khi đang bôi đen — keydown */
+  function onTriggerKeyDown(e) {
+    if ((settings.translateTrigger || 'altdblclick') !== 'ctrldouble') {
+      if (ctrlDown || ctrlTapAt) resetCtrlTap();
+      return;
+    }
+    if (e.key !== 'Control') { resetCtrlTap(); return; }
+    if (e.repeat) return;
+    if (eventInUi(e) || lock || saveBox) { resetCtrlTap(); return; }
+    ctrlDown = true;
+    ctrlClean = true;
+  }
+
+  /** Nhấn Ctrl 2 lần liên tiếp khi đang bôi đen — keyup */
+  function onTriggerKeyUp(e) {
+    if (e.key !== 'Control') return;
+    if ((settings.translateTrigger || 'altdblclick') !== 'ctrldouble') { resetCtrlTap(); return; }
+    if (!ctrlDown) return;
+    const clean = ctrlClean;
+    ctrlDown = false;
+    ctrlClean = false;
+    if (!clean) { ctrlTapAt = 0; return; }
+    if (lock || saveBox || !caps.llm) { ctrlTapAt = 0; return; }
+    if (eventInUi(e) || inEditable(document.activeElement)) { ctrlTapAt = 0; return; }
+    const now = Date.now();
+    const prev = ctrlTapAt;
+    ctrlTapAt = now;
+    if (!prev || now - prev > 400) return;
+    if (!translateSelection()) return;
+    ctrlTapAt = 0;
+  }
+
   function onDocMouseDown(e) {
+    resetCtrlTap(); // chuột chen vào giữa hai lần nhấn Ctrl -> không còn là "nhấn 2 lần"
     if (eventInUi(e)) return; // bấm bên trong shadow root (nút/bong bóng) không tính là bấm ra ngoài
     hideQuick();
     closeTranslate();
@@ -1459,7 +1546,10 @@
     for (const t of BLOCKED) window.removeEventListener(t, guard, true);
     document.removeEventListener('mouseup', onSelectionMouseUp, true);
     document.removeEventListener('mousedown', onDocMouseDown, true);
+    document.removeEventListener('dblclick', onDocDblClick, true);
     document.removeEventListener('keydown', onGlobalKey, true);
+    document.removeEventListener('keydown', onTriggerKeyDown, true);
+    document.removeEventListener('keyup', onTriggerKeyUp, true);
     window.removeEventListener('scroll', onAnyScroll, true);
     document.removeEventListener(TEARDOWN_EVT, teardown);
     try { chrome.storage.onChanged.removeListener(onStorage); } catch (e) {}
@@ -1472,7 +1562,10 @@
   for (const t of BLOCKED) window.addEventListener(t, guard, { capture: true, passive: false });
   document.addEventListener('mouseup', onSelectionMouseUp, true);
   document.addEventListener('mousedown', onDocMouseDown, true);
+  document.addEventListener('dblclick', onDocDblClick, true);
   document.addEventListener('keydown', onGlobalKey, true);
+  document.addEventListener('keydown', onTriggerKeyDown, true);
+  document.addEventListener('keyup', onTriggerKeyUp, true);
   window.addEventListener('scroll', onAnyScroll, true);
   document.addEventListener(TEARDOWN_EVT, teardown);
   chrome.storage.onChanged.addListener(onStorage);
