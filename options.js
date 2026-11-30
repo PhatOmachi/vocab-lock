@@ -85,6 +85,7 @@ async function loadWords() {
   renderCounts();
   renderModes();
   renderAiStatus();
+  renderTranslateUi();
   renderImportUi();
   if (editingId) { deferred = true; return; }
   renderList();
@@ -341,6 +342,13 @@ function fillSettingsForm() {
   $('#sAiFill').checked = !!s.aiAutoFill;
   $('#sAiGrade').checked = !!s.aiGrade;
   $('#sVoice').checked = !!s.voiceAnswer;
+  $('#tStyle').value = s.translateStyle || 'natural';
+  // Ô đang gõ thì không ghi đè để con trỏ khỏi nhảy
+  if (document.activeElement !== $('#tInstr')) $('#tInstr').value = s.translateInstructions || '';
+  if (document.activeElement !== $('#tTemplate')) $('#tTemplate').value = s.translateTemplate || '';
+  $('#tQuick').checked = s.quickTranslate !== false;
+  $('#tApplyFill').checked = s.translateApplyToFill !== false;
+  renderTranslateUi();
 }
 
 const clamp = (v, lo, hi, def) => {
@@ -367,6 +375,11 @@ async function saveSettings(patch = {}) {
     aiAutoFill: $('#sAiFill').checked,
     aiGrade: $('#sAiGrade').checked,
     voiceAnswer: $('#sVoice').checked,
+    translateStyle: $('#tStyle').value || 'natural',
+    translateInstructions: VL.cleanText($('#tInstr').value, 1000),
+    translateTemplate: VL.cleanText($('#tTemplate').value, 4000),
+    quickTranslate: $('#tQuick').checked,
+    translateApplyToFill: $('#tApplyFill').checked,
     ...patch
   });
   if (!Object.values(next.modes).some(Boolean)) next.modes.meaning = true; // luôn còn ít nhất 1 kiểu
@@ -427,9 +440,14 @@ for (const id of Object.keys(VL.LLM_FORMATS)) {
   o.dataset.desc = FORMAT_INFO[id][1];
   $('#lFormat').append(o);
 }
+for (const [id, st] of Object.entries(VL.TRANSLATE_STYLES || {})) {
+  const o = el('option', { value: id, textContent: st.label });
+  o.dataset.desc = st.desc;
+  $('#tStyle').append(o);
+}
 
 // Dropdown kiểu Atlassian thay cho select / datalist mặc định của trình duyệt
-for (const id of ['lPreset', 'lFormat', 'sAccent', 'dModel']) UISelect.enhance($('#' + id));
+for (const id of ['lPreset', 'lFormat', 'sAccent', 'dModel', 'tStyle']) UISelect.enhance($('#' + id));
 const modelCombo = UISelect.combobox($('#lModel'), {
   getItems: () => [...$('#lModels').options].map((o) => ({ value: o.value, label: o.value, desc: o.label && o.label !== o.value ? o.label : '' })),
   emptyText: 'Chưa có danh sách — bấm “Tải danh sách” để lấy các model đang có.'
@@ -636,6 +654,108 @@ $('#micBtn').addEventListener('click', async () => {
     renderMic('denied');
     flag('error', 'Chưa cấp được quyền micro', String(e.message || e));
   }
+});
+
+/* =================== DỊCH & HỌC CÙNG AI =================== */
+
+$('#tTemplate').placeholder = VL.DEFAULT_TRANSLATE_TEMPLATE || '';
+
+/** Bật/tắt các ô của thẻ dịch theo việc đã cấu hình mô hình AI hay chưa */
+function renderTranslateUi() {
+  const ready = !!caps.llm;
+  const lz = $('#tStatus');
+  lz.textContent = ready ? `Sẵn sàng · ${caps.llmName}` : 'Chưa cấu hình';
+  lz.className = `lz ${ready ? 'success' : ''}`;
+  $('#tNeed').hidden = ready;
+  for (const sel of ['#tStyle', '#tInstr', '#tTemplate', '#tTry', '#tUseDefault', '#tResetDefault', '#tQuick', '#tApplyFill', '#tTryBtn', '#tStyle-dd']) {
+    const n = $(sel);
+    if (n) n.disabled = !ready;
+  }
+}
+
+let tplTimer = null;
+const saveTranslateText = () => {
+  clearTimeout(tplTimer);
+  tplTimer = setTimeout(() => saveSettings({
+    translateInstructions: VL.cleanText($('#tInstr').value, 1000),
+    translateTemplate: VL.cleanText($('#tTemplate').value, 4000)
+  }), 400);
+};
+for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', saveTranslateText);
+for (const id of ['tStyle', 'tQuick', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
+
+$('#tUseDefault').addEventListener('click', () => {
+  $('#tTemplate').value = VL.DEFAULT_TRANSLATE_TEMPLATE || '';
+  saveSettings({ translateTemplate: VL.cleanText($('#tTemplate').value, 4000) });
+});
+$('#tResetDefault').addEventListener('click', () => {
+  $('#tTemplate').value = '';
+  saveSettings({ translateTemplate: '' });
+});
+
+/** Dựng phần "chi tiết" theo mẫu dịch: dòng "Nhãn: giá trị" thì in đậm nhãn */
+function detailNode(text) {
+  const box = el('div', { className: 't-detail' });
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = line.match(/^([^:：]{1,40})[:：]\s*(.*)$/);
+    const d = el('div', { className: 't-line' });
+    if (m) d.append(el('b', { textContent: m[1] + ':' }), document.createTextNode(' ' + m[2]));
+    else d.textContent = line;
+    box.append(d);
+  }
+  return box;
+}
+
+function renderTranslatePreview(r) {
+  const box = $('#tPreview');
+  box.textContent = '';
+  box.hidden = false;
+  const head = el('div', { className: 't-head' });
+  if (r.mode === 'sentence') {
+    head.append(el('div', { className: 't-big', textContent: r.translation || '' }));
+  } else {
+    head.append(el('div', { className: 't-en', textContent: r.text || '' }));
+    const meta = [r.pos, r.reading].filter(Boolean).join(' · ');
+    if (meta) head.append(el('div', { className: 'small subtlest', textContent: meta }));
+    head.append(el('div', { className: 't-big', textContent: r.vi || '' }));
+  }
+  box.append(head);
+  if (r.detail) box.append(detailNode(r.detail));
+  if (r.mode === 'sentence' && Array.isArray(r.words) && r.words.length) {
+    const words = el('div', { className: 't-words' });
+    for (const w of r.words) {
+      words.append(el('div', { className: 't-word' }, el('b', { textContent: w.en || '' }), ' – ' + (w.vi || '')));
+    }
+    box.append(el('div', { className: 't-sub' },
+      el('div', { className: 't-sub-t', textContent: 'Từ đáng học' }), words));
+  }
+  if (r.mode !== 'sentence' && r.example) {
+    box.append(el('div', { className: 't-ex' },
+      el('div', { className: 't-ex-en', textContent: r.example }),
+      r.exampleVi ? el('div', { className: 't-ex-vi', textContent: r.exampleVi }) : null));
+  }
+}
+
+$('#tTryBtn').addEventListener('click', async () => {
+  const text = VL.clean($('#tTry').value, 1000);
+  if (!text) return setMsg($('#tMsg'), 'error', 'Nhập chữ cần dịch trước đã.');
+  const btn = $('#tTryBtn');
+  btn.disabled = true;
+  setMsg($('#tMsg'), 'ai', `${caps.llmName || 'AI'} đang dịch…`, true);
+  $('#tPreview').hidden = true;
+  $('#tPreview').textContent = '';
+  const r = await chrome.runtime.sendMessage({
+    type: 'aiTranslate', text, context: '',
+    style: $('#tStyle').value,
+    instructions: VL.cleanText($('#tInstr').value, 1000),
+    template: $('#tTemplate').value.trim() || VL.DEFAULT_TRANSLATE_TEMPLATE || ''
+  });
+  btn.disabled = !caps.llm;
+  if (!r || !r.ok) return setMsg($('#tMsg'), 'error', (r && r.error) || 'Không gọi được AI.');
+  setMsg($('#tMsg'), '', '');
+  renderTranslatePreview(r);
 });
 
 /* =================== NHẬP & ĐỒNG BỘ =================== */

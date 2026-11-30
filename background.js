@@ -25,6 +25,7 @@ ensureAlarm();
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: 'vl-save', title: 'Lưu "%s" vào Vocab Lock', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'vl-translate', title: 'Dịch "%s" bằng AI (Vocab Lock)', contexts: ['selection'] });
   });
   // Chạy trong hàng đợi chung để không ghi đè từ vừa được thêm cùng lúc
   await serial(async () => {
@@ -371,12 +372,52 @@ async function testLlm(c) {
 
 const q = (s) => JSON.stringify(String(s || ''));
 
+/** Đoạn prompt mô tả phong cách dịch: phong cách đã chọn + hướng dẫn thêm (nếu có) */
+function stylePrompt(settings, overrides) {
+  const o = overrides || {};
+  const key = VL.TRANSLATE_STYLES[o.style] ? o.style
+    : (VL.TRANSLATE_STYLES[settings && settings.translateStyle] ? settings.translateStyle : 'natural');
+  const style = VL.TRANSLATE_STYLES[key] || VL.TRANSLATE_STYLES.natural;
+  const instr = VL.clean(o.instructions !== undefined ? o.instructions : (settings && settings.translateInstructions), 1000);
+  let out = style.prompt || '';
+  if (instr) out += (out ? '\n' : '') + `Extra instructions from the learner (follow them): ${q(instr)}`;
+  return out.trim();
+}
+
+/** Quy tắc mẫu dịch cho trường "detail" */
+const templateRule = (template) =>
+  `"detail" must follow this template exactly, one line per template line, replace the <...> parts, keep the labels, write in Vietnamese:\n${template}`;
+
+/** Mảng chuỗi đã làm sạch, tối đa max phần tử */
+const strArr = (a, max, len) => (Array.isArray(a) ? a : []).map((x) => VL.clean(x, len)).filter(Boolean).slice(0, max);
+
+/** "detail" model có thể trả chuỗi, mảng dòng hoặc object {Nhãn: giá trị} -> chuỗi nhiều dòng */
+function detailText(d) {
+  if (Array.isArray(d)) d = d.map((x) => (x && typeof x === 'object' ? Object.values(x).join(': ') : x)).join('\n');
+  else if (d && typeof d === 'object') d = Object.entries(d).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n');
+  return VL.cleanText(String(d || '').replace(/\\n/g, '\n'), 1500);
+}
+
+/** Bỏ phần tử cũ nhất khi cache vượt quá giới hạn */
+function cacheSet(map, k, v, max) {
+  map.set(k, v);
+  while (map.size > max) map.delete(map.keys().next().value);
+}
+
+/** Từ/cụm từ ngắn (<= 5 chữ, không có dấu kết câu) -> chế độ "word", còn lại là "sentence" */
+function isWordMode(text) {
+  const t = String(text || '').trim();
+  return !!t && !/[.!?…]/.test(t) && t.split(/\s+/).filter(Boolean).length <= 5;
+}
+
 async function aiFill(en, context) {
+  const s = await getSettings();
+  const style = s.translateApplyToFill ? stylePrompt(s) : '';
   const r = await llm(
 `You are an English–Vietnamese learner's dictionary.
 Word or phrase: ${q(en)}
 Sentence where the learner saw it (may be empty): ${q(context)}
-Return ONLY a JSON object:
+${style ? `Translation style: ${style}\n` : ''}Return ONLY a JSON object:
 {"vi": "...", "pos": "...", "ipa": "...", "reading": "...", "example": "...", "example_vi": "..."}
 Rules:
 - vi: 1 to 3 short Vietnamese meanings separated by ", ". Put the meaning used in the sentence first. No explanations.
@@ -416,6 +457,103 @@ Return ONLY JSON: {"sentence": "...", "answer": "...", "vi": "..."}
   const answer = VL.clean(r.answer, 120);
   if (!sentence || !answer || !sentence.toLowerCase().includes(answer.toLowerCase())) return null;
   return { sentence, answer, vi: VL.clean(r.vi), ai: true };
+}
+
+/* ---------------- Dịch nhanh & giải thích thêm ---------------- */
+
+const translateCache = new Map();
+
+/** Dịch 1 từ/cụm từ/câu sang tiếng Việt; style/instructions/template có thể ghi đè cấu hình đã lưu */
+async function translateAI(text, context, overrides) {
+  if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
+  const o = overrides || {};
+  const s = await getSettings();
+  const styleKey = VL.TRANSLATE_STYLES[o.style] ? o.style
+    : (VL.TRANSLATE_STYLES[s.translateStyle] ? s.translateStyle : 'natural');
+  const instructions = VL.clean(o.instructions !== undefined ? o.instructions : s.translateInstructions, 1000);
+  const template = VL.translateTemplate({ translateTemplate: o.template !== undefined ? o.template : s.translateTemplate });
+  const style = stylePrompt(s, { style: styleKey, instructions });
+  const mode = isWordMode(text) ? 'word' : 'sentence';
+  const ck = [mode, text, context, styleKey, instructions, template].join('|');
+  const hit = translateCache.get(ck);
+  if (hit) return hit;
+
+  let out;
+  if (mode === 'word') {
+    const r = await llm(
+`You are an English–Vietnamese learner's dictionary.
+The learner selected this word or phrase while reading: ${q(text)}
+Sentence/context where it appeared (may be empty): ${q(context)}
+${style ? `Translation style: ${style}\n` : ''}${templateRule(template)}
+Return ONLY a JSON object:
+{"vi": "...", "pos": "...", "ipa": "...", "reading": "...", "detail": "...", "example": "...", "example_vi": "..."}
+Rules:
+- vi: 1 to 3 short Vietnamese meanings separated by ", ". Put the meaning used in the context first. No explanations.
+- pos: part of speech in English abbreviation: n, v, adj, adv, prep, conj, pron, phr, idiom.
+- ipa: General American IPA between slashes.
+- reading: approximate pronunciation written with Vietnamese syllables joined by "-", stressed syllable in UPPERCASE. Example: ubiquitous -> "diu-BÍCH-quơ-tợt".
+- detail: the template above, filled in Vietnamese, one line per template line. Separate lines with "\\n".
+- example: one short, natural English sentence using it (do not copy the given context).
+- example_vi: Vietnamese translation of example.`, { timeout: 25000 });
+    out = {
+      ok: true, mode: 'word', text,
+      vi: VL.clean(r.vi), pos: VL.clean(r.pos, 20), ipaAI: VL.clean(r.ipa, 80), reading: VL.clean(r.reading, 80),
+      detail: detailText(r.detail),
+      example: VL.clean(r.example, 300), exampleVi: VL.clean(r.example_vi, 300)
+    };
+  } else {
+    const r = await llm(
+`You are an English–Vietnamese translator and tutor.
+Translate this English text the learner selected into Vietnamese.
+Text: ${q(text)}
+Context where it appeared (may be empty): ${q(context)}
+${style ? `Translation style: ${style}\n` : ''}${templateRule(template)}
+Return ONLY a JSON object:
+{"translation": "...", "detail": "...", "words": [{"en": "...", "vi": "..."}]}
+Rules:
+- translation: natural Vietnamese translation of the whole text.
+- detail: the template above, filled in Vietnamese for the key expression of the sentence; if the template does not fit, use "Ghi chú: ..." lines instead. One line per item, separate lines with "\\n".
+- words: up to 5 hard or useful words/phrases from the text worth learning. "en" is the English word as it appears, "vi" is a short Vietnamese meaning.`, { timeout: 25000 });
+    const words = (Array.isArray(r.words) ? r.words : []).slice(0, 5)
+      .map((w) => ({ en: VL.clean(w && w.en, 120), vi: VL.clean(w && w.vi, 120) }))
+      .filter((w) => w.en && w.vi);
+    out = {
+      ok: true, mode: 'sentence', text,
+      translation: VL.clean(r.translation, 1000),
+      detail: detailText(r.detail),
+      words
+    };
+  }
+  cacheSet(translateCache, ck, out, 100);
+  return out;
+}
+
+/** Giải thích sâu một từ/cụm từ để học (sắc thái, cụm từ, từ gần nghĩa, lỗi hay gặp, ví dụ) */
+async function explainAI(en, vi, context) {
+  const s = await getSettings();
+  const style = stylePrompt(s);
+  const r = await llm(
+`You help a Vietnamese learner of English understand a word or phrase in depth.
+Word or phrase: ${q(en)}
+Saved Vietnamese meaning (may be empty): ${q(vi)}
+Context where the learner saw it (may be empty): ${q(context)}
+${style ? `Translation style: ${style}\n` : ''}Return ONLY a JSON object:
+{"nuance": "...", "collocations": ["..."], "synonyms": ["..."], "mistakes": "...", "examples": [{"en": "...", "vi": "..."}]}
+Rules:
+- nuance: 1 to 3 Vietnamese sentences about the meaning, nuance and register.
+- collocations: up to 4 common English collocations, each written "phrase – Vietnamese meaning".
+- synonyms: up to 4 items, each written "word – short Vietnamese meaning". You may include antonyms marked "(trái nghĩa)".
+- mistakes: ONE Vietnamese sentence about a common mistake Vietnamese learners make (or "").
+- examples: up to 2 objects; "en" is an English sentence, "vi" is its Vietnamese translation.`, { timeout: 25000 });
+  return {
+    nuance: VL.clean(r.nuance, 600),
+    collocations: strArr(r.collocations, 4, 160),
+    synonyms: strArr(r.synonyms, 4, 160),
+    mistakes: VL.clean(r.mistakes, 300),
+    examples: (Array.isArray(r.examples) ? r.examples : []).slice(0, 2)
+      .map((e) => ({ en: VL.clean(e && e.en, 300), vi: VL.clean(e && e.vi, 300) }))
+      .filter((e) => e.en)
+  };
 }
 
 /* ---------------- Deepgram (thu âm qua offscreen) ---------------- */
@@ -986,6 +1124,30 @@ const handlers = {
     }
   },
 
+  async aiTranslate(m) {
+    try {
+      return await translateAI(VL.clean(m.text, 1000), VL.clean(m.context, 400),
+        { style: m.style, instructions: m.instructions, template: m.template });
+    } catch (e) {
+      return fail(e);
+    }
+  },
+
+  async aiExplain(m) {
+    const en = VL.clean(m.en, 1000);
+    if (!en) return { ok: false, error: 'Không có chữ để giải thích.' };
+    try {
+      return { ok: true, ...(await explainAI(en, VL.clean(m.vi, 300), VL.clean(m.context, 400))) };
+    } catch (e) {
+      return fail(e);
+    }
+  },
+
+  async openOptions(m) {
+    await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#' + (m.page || 'ai')) });
+    return { ok: true };
+  },
+
   async recStart(m) {
     const s = await getSecrets();
     if (!s.deepgramKey) return { ok: false, error: 'no-key' };
@@ -1018,7 +1180,7 @@ const handlers = {
 
 // Việc chỉ đọc / gọi mạng thì chạy song song, không chặn việc chấm bài
 const PARALLEL = new Set(['getPron', 'speak', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram',
-  'aiFill', 'aiGrade', 'recStart', 'recStop', 'recCancel']);
+  'aiFill', 'aiGrade', 'aiTranslate', 'aiExplain', 'openOptions', 'recStart', 'recStop', 'recCancel']);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target === 'vl-offscreen') return false;
@@ -1032,8 +1194,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 /* ===================== Lưu từ từ menu chuột phải / phím tắt ===================== */
 
-async function openSaveBox(tabId, text) {
-  const msg = { type: 'openSaveBox', text };
+/** Gửi tin nhắn tới tab; tab chưa có content script thì chèn rồi thử lại; cuối cùng gọi onFail (nếu có) */
+async function sendToTab(tabId, msg, onFail) {
   try {
     await chrome.tabs.sendMessage(tabId, msg);
     return;
@@ -1043,18 +1205,28 @@ async function openSaveBox(tabId, text) {
     await chrome.tabs.sendMessage(tabId, msg);
     return;
   } catch (e) { /* trang không cho chạy script */ }
-  try {
+  if (onFail) {
+    try { await onFail(); } catch (e) { /* bỏ qua */ }
+  }
+}
+
+function openSaveBox(tabId, text) {
+  return sendToTab(tabId, { type: 'openSaveBox', text }, async () => {
     if (text) await chrome.storage.local.set({ draftWord: VL.clean(text, 120) });
     await chrome.action.openPopup();
-  } catch (e) { /* bỏ qua */ }
+  });
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === 'vl-save' && tab && tab.id >= 0) openSaveBox(tab.id, info.selectionText);
+  if (!tab || tab.id < 0) return;
+  if (info.menuItemId === 'vl-save') openSaveBox(tab.id, info.selectionText);
+  else if (info.menuItemId === 'vl-translate') sendToTab(tab.id, { type: 'openTranslate', text: info.selectionText });
 });
 
 chrome.commands.onCommand.addListener(async (cmd, tab) => {
-  if (cmd !== 'save-selection') return;
+  if (cmd !== 'save-selection' && cmd !== 'translate-selection') return;
   if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab && tab.id >= 0) openSaveBox(tab.id, null);
+  if (!tab || tab.id < 0) return;
+  if (cmd === 'save-selection') openSaveBox(tab.id, null);
+  else sendToTab(tab.id, { type: 'openTranslate', text: null });
 });

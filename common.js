@@ -20,7 +20,12 @@ var VL = (() => {
     modes: { ...DEFAULT_MODES },
     aiAutoFill: true,    // AI: tự điền nghĩa khi mở hộp lưu từ
     aiGrade: true,       // AI: chấm mềm khi câu trả lời không khớp chữ
-    voiceAnswer: false   // Deepgram: hiện nút micro để trả lời bằng giọng nói
+    voiceAnswer: false,  // Deepgram: hiện nút micro để trả lời bằng giọng nói
+    translateStyle: 'natural',      // key của TRANSLATE_STYLES
+    translateInstructions: '',      // hướng dẫn thêm do người dùng tự viết (tối đa 1000 ký tự)
+    translateTemplate: '',          // '' = dùng DEFAULT_TRANSLATE_TEMPLATE
+    quickTranslate: true,           // hiện nút Dịch nhỏ cạnh chữ vừa bôi đen (khi đã cấu hình AI)
+    translateApplyToFill: true      // áp dụng phong cách dịch cho "Tự điền khi lưu từ"
   };
 
   /** Nhà cung cấp AI có sẵn — chỉ để điền nhanh, Base URL / model sửa tự do được */
@@ -41,6 +46,32 @@ var VL = (() => {
     custom: { label: 'Tuỳ chỉnh (tự nhập URL)', format: 'openai', baseUrl: '' }
   };
 
+  /** Phong cách dịch — prompt gửi cho model (tiếng Anh), nhãn hiển thị bằng tiếng Việt */
+  const TRANSLATE_STYLES = {
+    natural:   { label: 'Tự nhiên, dễ hiểu', desc: 'Mặc định — dịch như người Việt nói, không dịch word-by-word',
+                 prompt: 'Translate naturally, the way a native Vietnamese speaker would say it. Avoid word-by-word translation.' },
+    concise:   { label: 'Ngắn gọn', desc: '1–2 nghĩa ngắn, giải thích tối đa 1 câu',
+                 prompt: 'Be very brief: at most 2 short meanings and at most one short sentence per template line.' },
+    dictionary:{ label: 'Chi tiết kiểu từ điển', desc: 'Các nghĩa chính, sắc thái, cụm từ hay đi kèm',
+                 prompt: 'Write like a learner\'s dictionary: main senses, register (formal/informal), common collocations.' },
+    casual:    { label: 'Đời thường, thân mật', desc: 'Tiếng Việt nói hằng ngày',
+                 prompt: 'Use everyday, casual spoken Vietnamese.' },
+    technical: { label: 'Chuyên ngành IT / kỹ thuật', desc: 'Giữ thuật ngữ tiếng Anh dân IT hay dùng (deploy, commit…)',
+                 prompt: 'Assume a software/IT context. Keep English technical terms that Vietnamese developers normally keep (e.g. deploy, commit, merge) and explain them in Vietnamese.' },
+    academic:  { label: 'Học thuật, trang trọng', desc: 'Văn phong chính xác, trang trọng',
+                 prompt: 'Use formal, precise academic Vietnamese.' },
+    custom:    { label: 'Tuỳ chỉnh', desc: 'Chỉ dùng hướng dẫn bạn tự viết bên dưới', prompt: '' }
+  };
+
+  const DEFAULT_TRANSLATE_TEMPLATE =
+`Nghĩa trong ngữ cảnh: <nghĩa đúng với câu đang đọc>
+Giải thích: <1–2 câu giải thích dễ hiểu>
+Cách dùng: <cụm từ hay đi kèm hoặc lưu ý khi dùng>
+Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
+
+  /** Mẫu dịch đang dùng: mẫu người dùng tự viết, để trống thì dùng mẫu mặc định */
+  function translateTemplate(s) { const t = String((s && s.translateTemplate) || '').trim(); return t || DEFAULT_TRANSLATE_TEMPLATE; }
+
   /** Tên hiển thị của nhà cung cấp: tên preset nếu dùng URL mặc định, không thì lấy tên miền */
   function llmName(cfg) {
     if (!cfg || !cfg.baseUrl) return 'AI';
@@ -59,7 +90,9 @@ var VL = (() => {
 
   function normSettings(s) {
     s = s || {};
-    return { ...DEFAULT_SETTINGS, ...s, modes: { ...DEFAULT_MODES, ...(s.modes || {}) } };
+    const out = { ...DEFAULT_SETTINGS, ...s, modes: { ...DEFAULT_MODES, ...(s.modes || {}) } };
+    if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = 'natural';
+    return out;
   }
 
   const stripAccents = (s) =>
@@ -337,6 +370,7 @@ var VL = (() => {
 
   return {
     DEFAULT_SETTINGS, DEFAULT_MODES, MODE_LABELS, EXTRA_FIELDS, LLM_FORMATS, LLM_PRESETS, llmName, normSettings,
+    TRANSLATE_STYLES, DEFAULT_TRANSLATE_TEMPLATE, translateTemplate,
     fold, norm, meanings, check, normEn, checkEn, findInSentence, mask, clean, cleanText, key, uid, newWord, getAll,
     pronFor, makeSpeaker, icon, speakerIcon, TABLE_COLS, COL_LABELS, parseWordTable, csvCell
   };

@@ -158,6 +158,52 @@
             </div>
           </div>
 
+          <div class="ai-card" id="translateCard">
+            <div class="head">
+              <div class="logo"><span data-icon="sparkles"></span></div>
+              <div><div class="h3">Dịch &amp; học cùng AI</div><div class="small subtlest">Bôi đen chữ trên trang để dịch nhanh, chỉnh phong cách và mẫu dịch.</div></div>
+              <span class="lz" id="tStatus">Chưa cấu hình</span>
+            </div>
+            <div class="smsg neutral" id="tNeed" hidden><span data-icon="info"></span><div>Cần cấu hình mô hình AI ở trên trước thì tính năng dịch mới dùng được.</div></div>
+            <div class="field">
+              <label class="flabel" for="tStyle">Phong cách dịch</label>
+              <div class="tf"><select id="tStyle"></select></div>
+              <div class="helper">Áp dụng cho dịch nhanh và “Giải thích thêm”.</div>
+            </div>
+            <div class="field">
+              <label class="flabel" for="tInstr">Hướng dẫn thêm <span class="opt">(không bắt buộc)</span></label>
+              <div class="tf"><textarea id="tInstr" rows="2" maxlength="1000" placeholder="vd: Tôi làm kế toán, ưu tiên nghĩa trong tài chính"></textarea></div>
+              <div class="helper">Tối đa 1000 ký tự. AI sẽ làm theo các hướng dẫn này khi dịch.</div>
+            </div>
+            <div class="field">
+              <label class="flabel" for="tTemplate">Mẫu dịch</label>
+              <div class="tf"><textarea id="tTemplate" class="mono" rows="5" spellcheck="false"></textarea></div>
+              <div class="helper">Để trống thì dùng mẫu mặc định. Mỗi dòng “Nhãn: &lt;mô tả&gt;” — AI sẽ điền theo đúng các dòng này.</div>
+              <div class="keyrow">
+                <button class="btn subtle" id="tUseDefault" type="button"><span data-icon="edit"></span><span>Dùng mẫu mặc định để sửa</span></button>
+                <button class="btn subtle" id="tResetDefault" type="button"><span data-icon="undo"></span><span>Khôi phục mặc định</span></button>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="uses">
+              <div class="setting"><div><div class="t">Hiện nút Dịch khi bôi đen chữ</div><div class="d">Nút nhỏ hiện cạnh chữ bạn bôi đen; bấm để dịch nhanh. Chuột phải hoặc Alt + Shift + T cũng dùng được.</div></div>
+                <span class="toggle"><input type="checkbox" id="tQuick" aria-label="Hiện nút Dịch khi bôi đen chữ"><span class="track"></span></span></div>
+              <div class="setting"><div><div class="t">Áp dụng phong cách khi tự điền lưu từ</div><div class="d">“Tự điền khi lưu từ” sẽ dịch theo phong cách đã chọn ở trên.</div></div>
+                <span class="toggle"><input type="checkbox" id="tApplyFill" aria-label="Áp dụng phong cách khi tự điền lưu từ"><span class="track"></span></span></div>
+            </div>
+            <div class="divider"></div>
+            <div class="field">
+              <label class="flabel" for="tTry">Thử dịch</label>
+              <div class="keyrow">
+                <div class="tf"><input id="tTry" value="The new feature is rolling out gradually." spellcheck="false"></div>
+                <button class="btn discovery" id="tTryBtn" type="button"><span data-icon="sparkles"></span><span>Thử dịch</span></button>
+              </div>
+              <div class="helper">Dùng đúng phong cách, hướng dẫn và mẫu dịch đang nhập ở trên (không cần lưu trước).</div>
+              <div class="imsg" id="tMsg"></div>
+            </div>
+            <div class="t-preview" id="tPreview" hidden></div>
+          </div>
+
           <div class="ai-card">
             <div class="head">
               <div class="logo"><span data-icon="mic"></span></div>

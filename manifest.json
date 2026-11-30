@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Vocab Lock – Học từ vựng khi lướt web",
   "short_name": "Vocab Lock",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Lưu từ tiếng Anh kèm nghĩa tiếng Việt, thỉnh thoảng khóa trình duyệt hỏi lại nghĩa cho đến khi bạn trả lời đúng.",
   "permissions": ["storage", "alarms", "contextMenus", "scripting", "offscreen", "tts"],
   "host_permissions": ["<all_urls>"],
@@ -32,6 +32,10 @@
     "save-selection": {
       "suggested_key": { "default": "Alt+Shift+S" },
       "description": "Lưu từ đang bôi đen vào Vocab Lock"
+    },
+    "translate-selection": {
+      "suggested_key": { "default": "Alt+Shift+T" },
+      "description": "Dịch chữ đang bôi đen bằng AI"
     }
   },
   "content_scripts": [

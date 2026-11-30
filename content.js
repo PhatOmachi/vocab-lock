@@ -170,6 +170,36 @@
 .aipanel .ic{color:var(--disc-icon);margin-top:1px}
 .aipanel .row{margin-top:2px}
 .aipanel .lbl{color:var(--disc-text);font-weight:600}
+/* dịch nhanh khi bôi đen + bong bóng dịch */
+.qbtn{position:fixed;width:30px;height:30px;flex:none;border:0;border-radius:50%;padding:0;cursor:pointer;pointer-events:auto;
+  display:inline-flex;align-items:center;justify-content:center;background:var(--brand);color:var(--text-inverse);
+  box-shadow:var(--shadow-overlay);animation:rise .12s cubic-bezier(.15,1,.3,1)}
+.qbtn:hover{background:var(--brand-hovered)}
+.qbtn:focus-visible{outline:2px solid var(--border-focused);outline-offset:2px}
+.tpop{position:fixed;width:min(360px,calc(100vw - 16px));max-height:70vh;overflow:auto;pointer-events:auto;
+  background:var(--surface-overlay);color:var(--text);border-radius:8px;box-shadow:var(--shadow-overlay);font-size:14px;line-height:20px;
+  animation:drop .18s cubic-bezier(.15,1,.3,1)}
+.tpop .ptitle{word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tpop .pfoot{flex-wrap:wrap;row-gap:8px}
+.tmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}
+.tbig{font-size:20px;line-height:28px;font-weight:600;color:var(--text);word-break:break-word;margin-top:4px}
+.detail{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:13px;line-height:20px;color:var(--text-subtle)}
+.detail .dl b{color:var(--text);font-weight:600}
+.twords{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.tword{display:flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--text)}
+.tword .en{font-weight:600}
+.tword .vi{color:var(--text-subtle)}
+.tword .btn{margin-left:auto;height:24px;padding:0 8px;font-size:12px}
+.xpanel{border-radius:6px;background:var(--disc-bg);padding:12px;font-size:13px;line-height:20px;color:var(--text);margin-top:12px}
+.xpanel .xhead{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;font-weight:700;color:var(--disc-text);
+  text-transform:uppercase;letter-spacing:.03em}
+.xpanel .xhead .ic{color:var(--disc-icon)}
+.xpanel .xsect{margin-top:8px}
+.xpanel .xlbl{font-weight:600;color:var(--disc-text);font-size:12px;line-height:16px}
+.xpanel ul{margin:2px 0 0;padding-left:18px}
+.xpanel li{margin:2px 0}
+.xpanel .xex{font-style:italic;color:var(--text-subtle);margin-top:4px}
+.xpanel .xex .vi{display:block;font-style:normal;color:var(--text-subtlest);font-size:12px}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 @keyframes rise{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}
 @keyframes drop{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
@@ -182,6 +212,8 @@
   let host = null, root = null;
   let lock = null;      // trạng thái màn hình khóa
   let saveBox = null;
+  let quickEl = null, quickData = null, quickTimer = null; // nút dịch nhanh cạnh chữ bôi đen
+  let tr = null;        // bong bóng dịch nhanh
   let settings = VL.normSettings();
   let caps = { llm: false, llmName: 'AI', deepgram: false, mic: false };
   const aiName = () => caps.llmName || 'AI';
@@ -479,6 +511,8 @@
       return;
     }
     hideLock(false); // đổi sang câu hỏi khác: giữ trạng thái tạm dừng, chưa phát lại
+    hideQuick();
+    closeTranslate();
     ensureHost();
 
     lock = { sig, wordId: w.id, word: w, pq, mode, phase: 'ask', attempts: pq.attempts || 0, el: {} };
@@ -760,13 +794,31 @@
 
     const cont = btn('Tiếp tục', { kind: 'primary', onclick: () => finish(false) });
     const learned = autoLearned ? null : btn('Đã thuộc, không hỏi lại', { kind: 'subtle', onclick: () => finish(true) });
-    foot.append(h('span', { class: 'left' }), learned, cont);
+    const exBtn = caps.llm ? btn('Giải thích thêm', { kind: 'discovery', icon: 'sparkles' }) : null;
+    foot.append(h('span', { class: 'left' }), exBtn, learned, cont);
     lock.el.primary = cont;
 
     // Tự mở khóa sau 10 giây (tạm dừng khi đang rê chuột trên hộp thoại)
     let left = 10;
     const label = cont.querySelector('span');
     label.textContent = `Tiếp tục (${left})`;
+    if (exBtn) {
+      let panel = null;
+      exBtn.addEventListener('click', async () => {
+        if (!lock || lock.phase !== 'done') return;
+        const me = lock;
+        clearInterval(lock.countdown);
+        label.textContent = 'Tiếp tục';
+        exBtn.disabled = true;
+        if (panel) panel.remove();
+        panel = explainLoading();
+        body.append(panel);
+        const r = await send({ type: 'aiExplain', en: w.en, vi: w.vi, context: w.context || w.example });
+        if (lock !== me) return;
+        fillExplain(panel, r);
+        exBtn.disabled = false;
+      });
+    }
     lock.countdown = setInterval(() => {
       if (!lock || lock.hover) return;
       left--;
@@ -836,16 +888,20 @@
       helper ? h('div', { class: 'helper' }, helper) : null);
   }
 
-  async function openSaveBox(text) {
+  async function openSaveBox(text, prefill) {
     if (lock) return;
+    hideQuick();
+    closeTranslate();
     text = VL.clean(text || String(window.getSelection() || ''), 120);
-    const context = selectionContext(text);
+    const pre = prefill && typeof prefill === 'object' ? prefill : null;
+    const context = pre && typeof pre.context === 'string' ? VL.clean(pre.context, 400) : selectionContext(text);
     ensureHost();
     closeSaveBox();
 
     const d = await VL.getAll();
     settings = d.settings;
     caps = d.caps;
+    if (lock) return;
     const existing = text ? d.words.find((w) => VL.key(w.en) === VL.key(text)) : null;
 
     const en = h('input', { type: 'text', placeholder: 'vd: ubiquitous', value: text, autocomplete: 'off', spellcheck: 'false' });
@@ -864,8 +920,17 @@
         ? 'Từ này bạn đã thuộc — lưu lại sẽ đưa nó về danh sách đang học.'
         : 'Từ này đã có — sửa nghĩa nếu muốn cập nhật.');
     }
+    if (pre) {
+      if (!existing && pre.vi) { vi.value = VL.clean(pre.vi, 300); viFromAi = true; }
+      const pe = pre.extras || {};
+      for (const f of VL.EXTRA_FIELDS) if (pe[f]) extras[f] = pe[f];
+    }
 
     const pron = pronRow(() => en.value, { readingText: extras.reading });
+    if (pre) {
+      pron.setAi({ ipa: extras.ipaAI, reading: extras.reading });
+      if (!existing && pre.vi) setMsg(msg, 'ai', `Đã điền nghĩa từ ${aiName()} — kiểm tra lại rồi bấm Lưu.`);
+    }
 
     function renderAi() {
       aiPanel.textContent = '';
@@ -951,7 +1016,395 @@
     grow();
     setTimeout(() => (text ? vi : en).focus(), 30);
 
-    if (aiBtn && settings.aiAutoFill && text && !existing) runAi();
+    if (aiBtn && settings.aiAutoFill && text && !existing && !pre) runAi();
+  }
+
+  /* ---------- dịch nhanh & giải thích thêm ---------- */
+
+  /** Node (kể cả text node trong shadow root) có thuộc UI của extension không */
+  function inUiNode(n) {
+    if (!n || !host) return false;
+    if (n === host || host.contains(n)) return true;
+    try { return !!n.getRootNode && n.getRootNode() === root; } catch (e) { return false; }
+  }
+  const eventInUi = (e) => {
+    const path = e.composedPath ? e.composedPath() : [];
+    return !!((host && path.includes(host)) || inUiNode(e.target));
+  };
+
+  function hideQuick() {
+    clearTimeout(quickTimer);
+    quickTimer = null;
+    if (quickEl) quickEl.remove();
+    quickEl = null;
+    quickData = null;
+  }
+
+  function positionQuick() {
+    if (!quickEl || !quickData || !quickData.rect) return;
+    const r = quickData.rect, size = 30, m = 6;
+    let left = r.right + m;
+    let top = r.bottom + m;
+    if (left + size > window.innerWidth - 4) left = r.left - size - m;
+    left = Math.max(4, Math.min(left, window.innerWidth - size - 4));
+    top = Math.max(4, Math.min(top, window.innerHeight - size - 4));
+    quickEl.style.left = `${left}px`;
+    quickEl.style.top = `${top}px`;
+  }
+
+  function onSelectionMouseUp(e) {
+    if (e.button !== 0 || lock || saveBox) return;
+    if (!settings.quickTranslate || !caps.llm) return;
+    if (eventInUi(e)) return;
+    let sel, range;
+    try {
+      sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+      range = sel.getRangeAt(0);
+    } catch (err) { return; }
+    if (inUiNode(range.commonAncestorContainer)) return;
+    // Đang gõ trong ô nhập / trình soạn thảo thì không hiện nút (tránh vướng khi bôi đen để sửa chữ)
+    const ae = document.activeElement;
+    if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
+    let an = range.commonAncestorContainer;
+    if (an && an.nodeType === 3) an = an.parentElement;
+    if (an && an.isContentEditable) return;
+    const raw = String(sel).trim();
+    if (!raw || raw.length > 1000) return;
+    const text = VL.clean(raw, 1000);
+    if (!text) return;
+    const rects = range.getClientRects();
+    const rr = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+    if (!rr || (!rr.width && !rr.height)) return;
+
+    const data = {
+      text,
+      context: selectionContext(text),
+      rect: { left: rr.left, top: rr.top, right: rr.right, bottom: rr.bottom }
+    };
+    hideQuick();
+    ensureHost();
+    const b = h('button', {
+      class: 'qbtn', type: 'button', title: 'Dịch bằng AI', 'aria-label': 'Dịch bằng AI',
+      onclick: (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const d = quickData;
+        hideQuick();
+        if (d) openTranslate(d.text, { context: d.context, rect: d.rect });
+      }
+    }, I('sparkles', 16));
+    quickData = data;
+    quickEl = b;
+    root.appendChild(b);
+    positionQuick();
+    quickTimer = setTimeout(hideQuick, 6000);
+  }
+
+  function onDocMouseDown(e) {
+    if (eventInUi(e)) return; // bấm bên trong shadow root (nút/bong bóng) không tính là bấm ra ngoài
+    hideQuick();
+    closeTranslate();
+  }
+
+  function onAnyScroll() {
+    if (quickEl) hideQuick();
+  }
+
+  function onGlobalKey(e) {
+    if (e.key !== 'Escape') return;
+    hideQuick();
+    if (tr) closeTranslate();
+  }
+
+  function closeTranslate() {
+    if (tr && tr.el.card) tr.el.card.remove();
+    tr = null;
+  }
+
+  function placeBubble(card, rect) {
+    if (!card) return;
+    const m = 8;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = card.offsetWidth || 360;
+    const hgt = card.offsetHeight || 200;
+    if (!rect) {
+      card.style.left = `${Math.max(m, vw - w - 16)}px`;
+      card.style.top = '16px';
+      return;
+    }
+    const left = Math.max(m, Math.min(rect.left, vw - w - m));
+    let top = rect.bottom + m;
+    if (top + hgt > vh - m) {
+      const above = rect.top - hgt - m;
+      if (above >= m) top = above;
+      else {
+        card.style.left = `${Math.max(m, vw - w - 16)}px`;
+        card.style.top = '16px';
+        return;
+      }
+    }
+    card.style.left = `${left}px`;
+    card.style.top = `${top}px`;
+  }
+
+  /** Chi tiết nhiều dòng: dòng "Nhãn: giá trị" in đậm nhãn */
+  function detailBlock(detail) {
+    const s = String(detail || '').trim();
+    if (!s) return null;
+    const box = h('div', { class: 'detail' });
+    for (const raw of s.split('\n')) {
+      const line = raw.trim();
+      if (!line) continue;
+      const m = line.match(/^([^:：]{1,30})[:：]\s*(.*)$/);
+      if (m && m[2].trim()) box.append(h('div', { class: 'dl' }, h('b', {}, m[1].trim()), ': ', m[2].trim()));
+      else box.append(h('div', { class: 'dl' }, line));
+    }
+    return box;
+  }
+
+  function explainLoading() {
+    const panel = h('div', { class: 'xpanel' });
+    const msg = h('div', { class: 'imsg ai' });
+    setMsg(msg, 'ai', `${aiName()} đang giải thích…`, { loading: true });
+    panel.append(h('div', { class: 'xhead' }, I('sparkles', 16), 'Giải thích thêm'), msg);
+    return panel;
+  }
+
+  function fillExplain(panel, r) {
+    panel.textContent = '';
+    panel.append(h('div', { class: 'xhead' }, I('sparkles', 16), 'Giải thích thêm'));
+    if (!r || !r.ok) {
+      const msg = h('div', { class: 'imsg' });
+      setMsg(msg, 'error', (r && r.error) || `Không giải thích được bằng ${aiName()}.`);
+      panel.append(msg);
+      return;
+    }
+    let any = false;
+    if (r.nuance) { panel.append(h('div', { class: 'xsect' }, r.nuance)); any = true; }
+    const list = (label, items) => {
+      if (!Array.isArray(items) || !items.length) return;
+      panel.append(h('div', { class: 'xsect' }, h('div', { class: 'xlbl' }, label),
+        h('ul', {}, items.map((x) => h('li', {}, String(x))))));
+      any = true;
+    };
+    list('Cụm từ hay đi kèm', r.collocations);
+    list('Từ gần nghĩa', r.synonyms);
+    if (r.mistakes) {
+      panel.append(h('div', { class: 'xsect' }, h('div', { class: 'xlbl' }, 'Lỗi thường gặp'), h('div', {}, r.mistakes)));
+      any = true;
+    }
+    if (Array.isArray(r.examples) && r.examples.length) {
+      const wrap = h('div', { class: 'xsect' }, h('div', { class: 'xlbl' }, 'Ví dụ'));
+      for (const ex of r.examples) {
+        if (!ex || (!ex.en && !ex.vi)) continue;
+        wrap.append(h('div', { class: 'xex' }, ex.en || '', ex.vi ? h('span', { class: 'vi' }, ex.vi) : null));
+        any = true;
+      }
+      if (wrap.children.length > 1) panel.append(wrap);
+    }
+    if (!any) panel.append(h('div', { class: 'xsect' }, 'Không có thêm gì để giải thích.'));
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* thử cách cũ */ }
+    try {
+      const ta = h('textarea', { value: text });
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function copyButton(getText) {
+    const b = btn('Sao chép', { kind: 'subtle' });
+    b.addEventListener('click', async () => {
+      const ok = await copyText(getText() || '');
+      const span = b.querySelector('span');
+      if (!span) return;
+      span.textContent = ok ? 'Đã sao chép' : 'Không sao chép được';
+      setTimeout(() => { if (span.isConnected) span.textContent = 'Sao chép'; }, 1400);
+    });
+    return b;
+  }
+
+  function explainButton(mkReq, container) {
+    const b = btn('Giải thích thêm', { kind: 'discovery', icon: 'sparkles' });
+    let panel = null;
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      if (panel) panel.remove();
+      panel = explainLoading();
+      container.append(panel);
+      placeBubble(tr && tr.el.card, tr && tr.rect);
+      const r = await send({ type: 'aiExplain', ...mkReq() });
+      if (!panel.isConnected) return;
+      fillExplain(panel, r);
+      b.disabled = false;
+      placeBubble(tr && tr.el.card, tr && tr.rect);
+    });
+    return b;
+  }
+
+  function renderNoModel(state) {
+    const { body, foot } = state.el;
+    body.textContent = '';
+    body.append(h('div', { class: 'imsg info' }, I('info', 16), h('span', {}, 'Chưa cấu hình mô hình AI')));
+    foot.textContent = '';
+    foot.append(h('span', { class: 'grow' }), btn('Mở cài đặt AI', {
+      kind: 'primary',
+      onclick: () => { send({ type: 'openOptions', page: 'ai' }); closeTranslate(); }
+    }));
+    placeBubble(state.el.card, state.rect);
+  }
+
+  function renderTranslateError(state, r) {
+    const { body, foot } = state.el;
+    body.textContent = '';
+    const msg = h('div', { class: 'imsg', 'aria-live': 'polite' });
+    setMsg(msg, 'error', (r && r.error) || `Không gọi được ${aiName()}.`);
+    body.append(msg);
+    foot.textContent = '';
+    foot.append(h('span', { class: 'grow' }));
+    if (r && r.code === 'no-key') {
+      foot.append(btn('Mở cài đặt AI', {
+        kind: 'primary',
+        onclick: () => { send({ type: 'openOptions', page: 'ai' }); closeTranslate(); }
+      }));
+    }
+    placeBubble(state.el.card, state.rect);
+  }
+
+  function renderTranslateWord(state, r) {
+    const { body, foot } = state.el;
+    body.textContent = '';
+    const pron = pronRow(() => state.text);
+    pron.setAi({ ipa: r.ipaAI, reading: r.reading });
+    body.append(pron.row);
+    if (r.pos || r.reading) {
+      body.append(h('div', { class: 'tmeta' },
+        r.pos ? lozenge(r.pos) : null,
+        r.reading ? h('span', {}, `đọc: ${r.reading}`) : null));
+    }
+    if (r.vi) body.append(h('div', { class: 'tbig' }, r.vi));
+    const detail = detailBlock(r.detail);
+    if (detail) body.append(detail);
+    if (r.example) {
+      body.append(h('div', { class: 'example' }, r.example, r.exampleVi ? h('span', { class: 'vi' }, r.exampleVi) : null));
+    }
+
+    const save = btn('Lưu vào danh sách', {
+      kind: 'primary',
+      onclick: () => {
+        const pre = {
+          vi: r.vi,
+          context: state.context,
+          extras: { pos: r.pos, ipaAI: r.ipaAI, reading: r.reading, example: r.example, exampleVi: r.exampleVi }
+        };
+        closeTranslate();
+        openSaveBox(state.text, pre);
+      }
+    });
+    foot.textContent = '';
+    foot.append(save, h('span', { class: 'grow' }),
+      copyButton(() => r.vi),
+      explainButton(() => ({ en: state.text, vi: r.vi, context: state.context }), body));
+    placeBubble(state.el.card, state.rect);
+  }
+
+  function renderTranslateSentence(state, r) {
+    const { body, foot } = state.el;
+    body.textContent = '';
+    if (r.translation) body.append(h('div', { class: 'tbig' }, r.translation));
+    const detail = detailBlock(r.detail);
+    if (detail) body.append(detail);
+
+    if (Array.isArray(r.words) && r.words.length) {
+      const list = h('div', { class: 'twords' });
+      for (const word of r.words) {
+        if (!word || !word.en) continue;
+        const sentence = state.text;
+        list.append(h('div', { class: 'tword' },
+          h('span', { class: 'en' }, word.en),
+          h('span', { class: 'vi' }, word.vi ? `– ${word.vi}` : ''),
+          btn('+ Lưu', {
+            onclick: () => {
+              closeTranslate();
+              openSaveBox(word.en, { vi: word.vi, context: sentence });
+            }
+          })));
+      }
+      if (list.children.length) body.append(list);
+    }
+
+    foot.textContent = '';
+    foot.append(h('span', { class: 'grow' }),
+      copyButton(() => r.translation),
+      explainButton(() => ({ en: state.text, vi: r.translation, context: state.context }), body));
+    placeBubble(state.el.card, state.rect);
+  }
+
+  async function openTranslate(text, opts = {}) {
+    hideQuick();
+    closeTranslate();
+    if (lock) return;
+    const raw = String(!text ? String(window.getSelection() || '') : text).trim();
+    if (!raw) return;
+    const clean = VL.clean(raw, 1000);
+    if (!clean) return;
+    const context = typeof opts.context === 'string' ? VL.clean(opts.context, 400) : selectionContext(clean);
+    let rect = opts.rect ? { ...opts.rect } : null;
+    if (!rect) { // mở từ menu chuột phải / phím tắt: đặt bong bóng cạnh chữ đang bôi đen
+      try {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount && !sel.isCollapsed) {
+          const rr = sel.getRangeAt(0).getBoundingClientRect();
+          if (rr && (rr.width || rr.height)) rect = { left: rr.left, top: rr.top, right: rr.right, bottom: rr.bottom };
+        }
+      } catch (e) { /* bỏ qua */ }
+    }
+
+    closeSaveBox();
+    ensureHost();
+    const state = { text: clean, context, rect, el: {} };
+    tr = state;
+
+    const closeB = h('button', {
+      class: 'ibtn', type: 'button', title: 'Đóng (Esc)', 'aria-label': 'Đóng', onclick: closeTranslate
+    }, I('close', 16));
+    const body = h('div', { class: 'pbody' });
+    const foot = h('div', { class: 'pfoot' });
+    const card = h('div', { class: 'tpop', role: 'dialog', 'aria-label': 'Dịch nhanh bằng AI' },
+      h('div', { class: 'phead' }, h('h2', { class: 'ptitle' }, clean), closeB), body, foot);
+    Object.assign(state.el, { card, body, foot });
+    root.appendChild(card);
+    placeBubble(card, rect);
+
+    if (!caps.llm) {
+      try {
+        const d = await VL.getAll();
+        if (tr !== state) return;
+        settings = d.settings;
+        caps = d.caps;
+      } catch (e) { /* giữ caps cũ */ }
+      if (tr !== state) return;
+    }
+    if (lock) { closeTranslate(); return; }
+    if (!caps.llm) return renderNoModel(state);
+
+    const msg = h('div', { class: 'imsg', 'aria-live': 'polite' });
+    body.append(msg);
+    setMsg(msg, 'ai', `${aiName()} đang dịch…`, { loading: true });
+    placeBubble(card, rect);
+
+    const r = await send({ type: 'aiTranslate', text: clean, context });
+    if (tr !== state) return;
+    if (!r || !r.ok) return renderTranslateError(state, r);
+    if (r.mode === 'sentence') renderTranslateSentence(state, r);
+    else renderTranslateWord(state, r);
   }
 
   /* ---------- đồng bộ trạng thái với storage ---------- */
@@ -990,15 +1443,24 @@
     if (msg.type === 'openSaveBox') {
       openSaveBox(msg.text);
       sendResponse({ ok: true });
+    } else if (msg.type === 'openTranslate') {
+      openTranslate(msg.text);
+      sendResponse({ ok: true });
     }
   }
 
   function teardown() {
     if (!alive) return;
     alive = false;
+    hideQuick();
+    closeTranslate();
     hideLock();
     closeSaveBox();
     for (const t of BLOCKED) window.removeEventListener(t, guard, true);
+    document.removeEventListener('mouseup', onSelectionMouseUp, true);
+    document.removeEventListener('mousedown', onDocMouseDown, true);
+    document.removeEventListener('keydown', onGlobalKey, true);
+    window.removeEventListener('scroll', onAnyScroll, true);
     document.removeEventListener(TEARDOWN_EVT, teardown);
     try { chrome.storage.onChanged.removeListener(onStorage); } catch (e) {}
     try { chrome.runtime.onMessage.removeListener(onMsg); } catch (e) {}
@@ -1008,6 +1470,10 @@
   }
 
   for (const t of BLOCKED) window.addEventListener(t, guard, { capture: true, passive: false });
+  document.addEventListener('mouseup', onSelectionMouseUp, true);
+  document.addEventListener('mousedown', onDocMouseDown, true);
+  document.addEventListener('keydown', onGlobalKey, true);
+  window.addEventListener('scroll', onAnyScroll, true);
   document.addEventListener(TEARDOWN_EVT, teardown);
   chrome.storage.onChanged.addListener(onStorage);
   chrome.runtime.onMessage.addListener(onMsg);
@@ -1023,7 +1489,7 @@
   whenRoot(() => {
     sync();
     rootObserver = new MutationObserver(() => {
-      if ((lock || saveBox) && host && !host.isConnected) ensureHost();
+      if ((lock || saveBox || tr || quickEl) && host && !host.isConnected) ensureHost();
     });
     rootObserver.observe(document.documentElement, { childList: true });
   });

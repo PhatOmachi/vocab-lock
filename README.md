@@ -75,6 +75,37 @@ Ollama: cần đặt biến môi trường `OLLAMA_ORIGINS=chrome-extension://*`
 Key chỉ lưu trên máy này, chỉ gửi thẳng tới địa chỉ bạn cấu hình, **không nằm trong file xuất đồng bộ**.
 Lỗi AI (hết lượt, mất mạng…) thì extension tự quay về cách chấm miễn phí.
 
+## Dịch nhanh & học cùng AI
+
+Cần cấu hình **Mô hình AI** ở trên. Bôi đen một từ, cụm từ hoặc cả câu trên trang rồi:
+
+- Bấm nút **Dịch** nhỏ hiện cạnh chữ vừa bôi đen (bật/tắt ở Quản lý → AI & giọng nói), hoặc
+- Chuột phải → **Dịch "…" bằng AI (Vocab Lock)**, hoặc
+- Nhấn **Alt + Shift + T**.
+
+Kết quả hiện trong một bong bóng nhỏ: nghĩa đúng ngữ cảnh (từ/cụm từ) hoặc bản dịch (câu), phần chi tiết theo **mẫu dịch**, câu ví dụ, cùng vài từ đáng học trong câu. Trong bong bóng có:
+
+- **Lưu vào danh sách** — mở hộp lưu từ với nghĩa, ngữ cảnh và thông tin AI đã điền sẵn (bạn kiểm tra rồi lưu).
+- **Giải thích thêm** — nghĩa/sắc thái, cụm từ hay đi kèm, từ đồng nghĩa, lỗi thường gặp và ví dụ. Nút này cũng có ở màn hình trả lời đúng.
+- **Sao chép** — copy kết quả.
+
+### Phong cách dịch
+
+Chọn trong **Quản lý → AI & giọng nói → Dịch & học cùng AI**. Các kiểu có sẵn: Tự nhiên, dễ hiểu (mặc định), Ngắn gọn, Chi tiết kiểu từ điển, Đời thường thân mật, Chuyên ngành IT / kỹ thuật, Học thuật trang trọng, hoặc Tuỳ chỉnh. Ô **Hướng dẫn thêm** cho phép dặn riêng (vd “Tôi làm kế toán, ưu tiên nghĩa trong tài chính”). Bật **Áp dụng phong cách khi tự điền lưu từ** để “Tự điền khi lưu từ” cũng dịch theo phong cách này.
+
+### Mẫu dịch
+
+Phần chi tiết trong bong bóng đi theo **mẫu dịch** — mỗi dòng một nhãn, AI điền vào phần `<…>`. Để trống thì dùng mẫu mặc định:
+
+```
+Nghĩa trong ngữ cảnh: <nghĩa đúng với câu đang đọc>
+Giải thích: <1–2 câu giải thích dễ hiểu>
+Cách dùng: <cụm từ hay đi kèm hoặc lưu ý khi dùng>
+Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>
+```
+
+Bấm **Dùng mẫu mặc định để sửa** để chép mẫu này vào ô rồi chỉnh, hoặc **Khôi phục mặc định** để xóa về mẫu mặc định. Nút **Thử dịch** cho xem trước kết quả với phong cách / hướng dẫn / mẫu dịch đang nhập (chưa cần lưu).
+
 ## Nhập từ hàng loạt (Quản lý → Nhập & đồng bộ)
 
 **Thêm nhiều từ** — mỗi dòng một từ, cột nào không có thì để trống:
