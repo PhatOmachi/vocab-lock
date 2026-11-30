@@ -177,10 +177,28 @@ function authHeaders(c) {
   return c.apiKey ? { Authorization: 'Bearer ' + c.apiKey } : {};
 }
 
+/** Gateway của OpenCode (Zen / Go: opencode.ai/zen/...) bắt buộc header phiên giống client opencode,
+ *  thiếu thì báo "Request is missing x-opencode-session and cannot be routed efficiently". */
+const isOpencode = (c) => {
+  try { return /(^|\.)opencode\.ai$/i.test(new URL(c.baseUrl).hostname); } catch (e) { return false; }
+};
+const randHex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
+let opencodeSession = '';
+function opencodeHeaders(c) {
+  if (!isOpencode(c)) return {};
+  if (!opencodeSession) opencodeSession = 'ses_' + randHex(16);
+  return {
+    'x-opencode-session': opencodeSession,
+    'x-opencode-session-id': opencodeSession,
+    'x-opencode-request': 'msg_' + randHex(16),
+    'x-opencode-client': 'vocab-lock'
+  };
+}
+
 async function callApi(c, path, opts, ms) {
   let res;
   try {
-    res = await fetchT(c.baseUrl + path, { ...opts, headers: { ...authHeaders(c), ...(opts.headers || {}) } }, ms);
+    res = await fetchT(c.baseUrl + path, { ...opts, headers: { ...authHeaders(c), ...opencodeHeaders(c), ...(opts.headers || {}) } }, ms);
   } catch (e) {
     throw new AIError('network', e.name === 'AbortError'
       ? `${VL.llmName(c)} phản hồi quá lâu.`
