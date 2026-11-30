@@ -60,7 +60,7 @@ async function mutate(fn) {
 
 function route() {
   const page = (location.hash || '#words').slice(1);
-  const valid = ['words', 'settings', 'ai', 'sync'].includes(page) ? page : 'words';
+  const valid = ['words', 'settings', 'ai', 'shortcuts', 'sync'].includes(page) ? page : 'words';
   for (const p of $$('.page')) p.hidden = p.id !== `page-${valid}`;
   for (const n of $$('.nav-item')) n.classList.toggle('active', n.dataset.page === valid);
   window.scrollTo(0, 0);
@@ -86,6 +86,7 @@ async function loadWords() {
   renderModes();
   renderAiStatus();
   renderTranslateUi();
+  renderGestureTable();
   renderImportUi();
   if (editingId) { deferred = true; return; }
   renderList();
@@ -351,6 +352,7 @@ function fillSettingsForm() {
   $('#tQuick').checked = s.quickTranslate !== false;
   $('#tApplyFill').checked = s.translateApplyToFill !== false;
   renderTranslateUi();
+  renderGestureTable();
 }
 
 const clamp = (v, lo, hi, def) => {
@@ -710,12 +712,34 @@ $('#tResetDefault').addEventListener('click', () => {
 /* ---------- phím tắt bàn phím ---------- */
 const SHORTCUT_ROWS = [
   ['translate-selection', '#scTranslate'],
-  ['save-selection', '#scSave']
+  ['save-selection', '#scSave'],
+  ['quick-meaning', '#scQuick']
 ];
+const SHORTCUT_LABELS = {
+  'translate-selection': 'Dịch đầy đủ (nghĩa, phát âm, ví dụ…)',
+  'quick-meaning': 'Chỉ dịch nghĩa (nhanh)',
+  'save-selection': 'Lưu từ đang bôi đen',
+  '_execute_action': 'Mở popup Vocab Lock'
+};
+
+async function getCommands() {
+  try { return await chrome.commands.getAll(); } catch (e) { return []; }
+}
+
+function keysNode(raw) {
+  const box = el('span', { className: 'sc-keys' });
+  const r = String(raw || '').trim();
+  if (!r) {
+    box.append(el('span', { className: 'sc-empty', textContent: 'Chưa đặt' }),
+      el('span', { className: 'sc-warn', textContent: 'Phím bị trùng hoặc chưa gán' }));
+    return box;
+  }
+  for (const part of r.split(/\s*\+\s*/)) box.append(el('kbd', { textContent: part }));
+  return box;
+}
 
 async function renderShortcuts() {
-  let cmds = [];
-  try { cmds = await chrome.commands.getAll(); } catch (e) { cmds = []; }
+  const cmds = await getCommands();
   const byName = new Map((cmds || []).map((c) => [c.name, c]));
   for (const [name, sel] of SHORTCUT_ROWS) {
     const box = $(sel);
@@ -730,12 +754,62 @@ async function renderShortcuts() {
     }
     for (const part of raw.split(/\s*\+\s*/)) box.append(el('kbd', { textContent: part }));
   }
+  renderShortcutTable(cmds);
 }
 
-$('#tShortcutBtn').addEventListener('click', () => {
+/** Bảng phím tắt đầy đủ trong trang “Phím tắt” */
+function renderShortcutTable(cmds) {
+  const box = $('#scTable');
+  if (!box) return;
+  box.textContent = '';
+  const list = (cmds || []).filter((c) => c.name === '_execute_action' || c.description);
+  if (!list.length) {
+    box.append(el('div', { className: 'helper', textContent: 'Trình duyệt không trả về phím tắt nào.' }));
+    return;
+  }
+  for (const c of list) {
+    const label = SHORTCUT_LABELS[c.name] || c.description || c.name;
+    box.append(el('div', { className: 'sc-line' },
+      el('div', { className: 'sc-action' }, el('div', { className: 't', textContent: label })),
+      keysNode(c.shortcut)));
+  }
+}
+
+/** Hàng chuột & cử chỉ: trạng thái theo settings.translateTrigger / quickTranslate */
+function gestureRow(name, desc, on) {
+  const tags = [];
+  if (on === 'on') tags.push(lozenge('Đang dùng', 'success'));
+  else if (on === 'off') tags.push(lozenge('Tắt'));
+  return el('div', { className: 'sc-line' },
+    el('div', { className: 'sc-action' },
+      el('div', { className: 't', textContent: name }),
+      desc ? el('div', { className: 'd', textContent: desc }) : null),
+    tags.length ? el('div', { className: 'sc-tags' }, ...tags) : null);
+}
+
+function renderGestureTable() {
+  const box = $('#scMouse');
+  if (!box) return;
+  box.textContent = '';
+  const trigger = settings.translateTrigger || 'altdblclick';
+  const altOn = trigger === 'altdblclick' ? 'on' : 'off';
+  const ctrlOn = trigger === 'ctrldouble' ? 'on' : 'off';
+  const quickOn = settings.quickTranslate !== false ? 'on' : 'off';
+  box.append(
+    gestureRow('Giữ Alt + nhấp đúp vào từ', 'Dịch đầy đủ: nghĩa, phát âm, ví dụ…', altOn),
+    gestureRow('Nhấn Ctrl 2 lần khi đang bôi đen', 'Dịch đầy đủ: nghĩa, phát âm, ví dụ…', ctrlOn),
+    gestureRow('Bôi đen chữ → nút ✨', 'Dịch đầy đủ ngay cạnh chữ vừa bôi đen', quickOn),
+    gestureRow('Chuột phải → Dịch … bằng AI', 'Dịch đầy đủ khi đang bôi đen chữ', null),
+    gestureRow('Chuột phải → Lưu … vào Vocab Lock', 'Lưu từ đang bôi đen kèm ngữ cảnh', null)
+  );
+}
+
+function openShortcutSettings() {
   const url = navigator.userAgent.includes('Edg/') ? 'edge://extensions/shortcuts' : 'chrome://extensions/shortcuts';
   chrome.tabs.create({ url });
-});
+}
+$('#tShortcutBtn').addEventListener('click', openShortcutSettings);
+$('#scChangeBtn').addEventListener('click', openShortcutSettings);
 window.addEventListener('focus', renderShortcuts);
 renderShortcuts();
 

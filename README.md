@@ -81,7 +81,8 @@ Cần cấu hình **Mô hình AI** ở trên. Bôi đen một từ, cụm từ h
 
 - Bấm nút **Dịch** nhỏ hiện cạnh chữ vừa bôi đen (bật/tắt ở Quản lý → AI & giọng nói), hoặc
 - Chuột phải → **Dịch "…" bằng AI (Vocab Lock)**, hoặc
-- Nhấn **Alt + Q**, hoặc
+- Nhấn **Alt + Q** (dịch đầy đủ), hoặc
+- Nhấn **Alt + W** — chỉ dịch nghĩa, nhanh nhất (xem bên dưới), hoặc
 - **Giữ Alt và nhấp đúp** vào một từ (mặc định) — hoặc **nhấn Ctrl 2 lần** khi đang bôi đen chữ.
 
 Chọn cách gọi dịch nhanh (Alt + nhấp đúp, Ctrl 2 lần, hoặc tắt) ở **Quản lý → AI & giọng nói → Dịch & học cùng AI → Cách gọi dịch nhanh**.
@@ -92,12 +93,15 @@ Kết quả hiện trong một bong bóng nhỏ: nghĩa đúng ngữ cảnh (t�
 - **Giải thích thêm** — nghĩa/sắc thái, cụm từ hay đi kèm, từ đồng nghĩa, lỗi thường gặp và ví dụ. Nút này cũng có ở màn hình trả lời đúng.
 - **Sao chép** — copy kết quả.
 
+**Chỉ dịch nghĩa (Alt + W):** chỉ dịch nghĩa của chữ đang bôi đen — nhanh hơn hẳn vì bỏ qua phong cách, mẫu dịch, phiên âm và câu ví dụ. Từ/cụm từ ra 1–3 nghĩa ngắn; câu thì ra bản dịch tự nhiên. Bong bóng gọn có **Lưu**, **Sao chép** và **Chi tiết** — bấm **Chi tiết** để mở bản dịch đầy đủ (nghĩa, phát âm, ví dụ…).
+
 ### Phím tắt
 
-- **Alt + Q** — dịch chữ đang bôi đen bằng AI.
+- **Alt + Q** — dịch đầy đủ chữ đang bôi đen bằng AI.
+- **Alt + W** — chỉ dịch nghĩa, nhanh nhất.
 - **Alt + Shift + S** — lưu từ đang bôi đen vào Vocab Lock.
 
-Xem phím tắt hiện tại và đổi phím tại **Quản lý → AI & giọng nói → Dịch & học cùng AI → Phím tắt bàn phím → Đổi phím tắt** (mở trang `chrome://extensions/shortcuts` hoặc `edge://extensions/shortcuts`). Nếu phím hiện “Chưa đặt”, nghĩa là phím bị trùng với phím khác hoặc chưa được gán — đổi lại ở trang đó. Phím tắt có hiệu lực trên mọi trang web.
+Toàn bộ phím tắt hiện tại, chuột & cử chỉ có trong tab **Quản lý → Phím tắt**. Bấm **Đổi phím tắt** (ở tab đó hoặc trong **AI & giọng nói → Dịch & học cùng AI → Phím tắt bàn phím**) để mở trang `chrome://extensions/shortcuts` hoặc `edge://extensions/shortcuts`. Nếu phím hiện “Chưa đặt”, nghĩa là phím bị trùng với phím khác hoặc chưa được gán — đổi lại ở trang đó. Phím tắt có hiệu lực trên mọi trang web.
 
 ### Phong cách dịch
 
@@ -160,6 +164,6 @@ Bấm **Dùng mẫu mặc định để sửa** để chép mẫu này vào ô r
 | `offscreen.*` | Trang ẩn: phát audio + thu âm micro (tránh bị CSP/quyền của Facebook chặn) |
 | `common.js` | Hàm dùng chung: chấm đáp án, chuẩn hoá, bộ icon… |
 | `popup.*` | Popup khi bấm icon |
-| `options.*` | Trang quản lý: Từ vựng · Cài đặt chung · AI & giọng nói · Nhập & đồng bộ |
+| `options.*` | Trang quản lý: Từ vựng · Cài đặt chung · AI & giọng nói · Phím tắt · Nhập & đồng bộ |
 | `ui-select.js` | Dropdown & ô chọn model kiểu Atlassian (thay select/datalist mặc định của trình duyệt) |
 | `ui.css` | Token màu & component theo Atlassian Design System (sáng/tối) |

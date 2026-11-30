@@ -595,6 +595,25 @@ Rules:
   return out;
 }
 
+const quickCache = new Map();
+
+/** Dịch nhanh CHỈ nghĩa của từ/cụm từ/câu; không style/template/context, phản hồi ngắn để nhanh nhất */
+async function quickMeaningAI(text) {
+  if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
+  const hit = quickCache.get(text);
+  if (hit) return hit;
+  const r = await llm(
+`Translate into Vietnamese: ${q(text)}
+Return ONLY JSON: {"vi": "..."}
+If it is a word or short phrase: 1 to 3 short common Vietnamese meanings separated by ", ".
+If it is a sentence: one natural Vietnamese translation. No explanations, no notes.`, { timeout: 15000 });
+  const vi = VL.clean(r.vi, 1000);
+  if (!vi) return { ok: false, error: 'AI không trả về nghĩa.' };
+  const out = { ok: true, mode: 'quick', text, vi };
+  cacheSet(quickCache, text, out, 200);
+  return out;
+}
+
 /** Giải thích sâu một từ/cụm từ để học (sắc thái, cụm từ, từ gần nghĩa, lỗi hay gặp, ví dụ) */
 async function explainAI(en, vi, context) {
   const s = await getSettings();
@@ -1202,6 +1221,14 @@ const handlers = {
     }
   },
 
+  async aiQuickMeaning(m) {
+    try {
+      return await quickMeaningAI(VL.clean(m.text, 1000));
+    } catch (e) {
+      return fail(e);
+    }
+  },
+
   async aiExplain(m) {
     const en = VL.clean(m.en, 1000);
     if (!en) return { ok: false, error: 'Không có chữ để giải thích.' };
@@ -1249,7 +1276,7 @@ const handlers = {
 
 // Việc chỉ đọc / gọi mạng thì chạy song song, không chặn việc chấm bài
 const PARALLEL = new Set(['getPron', 'speak', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram',
-  'aiFill', 'aiGrade', 'aiTranslate', 'aiExplain', 'openOptions', 'recStart', 'recStop', 'recCancel']);
+  'aiFill', 'aiGrade', 'aiTranslate', 'aiQuickMeaning', 'aiExplain', 'openOptions', 'recStart', 'recStop', 'recCancel']);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target === 'vl-offscreen') return false;
@@ -1293,9 +1320,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 chrome.commands.onCommand.addListener(async (cmd, tab) => {
-  if (cmd !== 'save-selection' && cmd !== 'translate-selection') return;
+  if (cmd !== 'save-selection' && cmd !== 'translate-selection' && cmd !== 'quick-meaning') return;
   if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || tab.id < 0) return;
   if (cmd === 'save-selection') openSaveBox(tab.id, null);
+  else if (cmd === 'quick-meaning') sendToTab(tab.id, { type: 'openTranslate', text: null, quick: true });
   else sendToTab(tab.id, { type: 'openTranslate', text: null });
 });

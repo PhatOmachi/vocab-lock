@@ -21,6 +21,7 @@
       <div class="group">Cấu hình</div>
       <button class="nav-item" data-page="settings"><span data-icon="sliders"></span>Cài đặt chung</button>
       <button class="nav-item" data-page="ai"><span data-icon="sparkles"></span>AI &amp; giọng nói<span class="lz discovery" id="navAiLz">Tuỳ chọn</span></button>
+      <button class="nav-item" data-page="shortcuts"><span data-icon="key"></span>Phím tắt</button>
       <button class="nav-item" data-page="sync"><span data-icon="sync"></span>Nhập &amp; đồng bộ</button>
     </nav>
 
@@ -203,9 +204,10 @@
               <div class="sc-row">
                 <div class="sc-item"><span class="sc-name">Dịch nhanh</span><span class="sc-keys" id="scTranslate"></span></div>
                 <div class="sc-item"><span class="sc-name">Lưu từ</span><span class="sc-keys" id="scSave"></span></div>
+                <div class="sc-item"><span class="sc-name">Chỉ dịch nghĩa</span><span class="sc-keys" id="scQuick"></span></div>
                 <button class="btn subtle" id="tShortcutBtn" type="button"><span data-icon="key"></span><span>Đổi phím tắt</span></button>
               </div>
-              <div class="helper">Phím tắt dùng được trên mọi trang web. Bấm “Đổi phím tắt” để chỉnh trong trang cài đặt của trình duyệt.</div>
+              <div class="helper">Phím tắt dùng được trên mọi trang web. Bấm “Đổi phím tắt” để chỉnh trong trang cài đặt của trình duyệt. <a href="#shortcuts">Xem tất cả phím tắt</a>.</div>
             </div>
             <div class="divider"></div>
             <div class="field">
@@ -247,6 +249,44 @@
             <div class="setting"><div><div class="t">Trả lời bằng giọng nói</div><div class="d">Hiện nút micro trong ô trả lời: nói nghĩa tiếng Việt (hoặc từ tiếng Anh) thay vì gõ.</div></div>
               <span class="toggle"><input type="checkbox" id="sVoice" aria-label="Trả lời bằng giọng nói"><span class="track"></span></span></div>
             <div class="small subtlest">Kiểu câu hỏi “Luyện phát âm” (đọc to từ để mở khóa) bật ở <a href="#settings">Cài đặt chung</a>. Đây là kiểm tra Deepgram có nghe ra đúng từ không, không chấm chi tiết từng âm.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= PHÍM TẮT ================= -->
+      <section class="page" id="page-shortcuts" hidden>
+        <div class="crumbs">Vocab Lock / Cấu hình</div>
+        <div class="page-head"><div><h1 class="h1">Phím tắt</h1><p class="page-desc">Tất cả cách gọi tính năng nhanh — bằng bàn phím, chuột và cử chỉ.</p></div></div>
+        <div class="stack">
+          <div class="ai-card">
+            <div class="head">
+              <div class="logo"><span data-icon="key"></span></div>
+              <div><div class="h3">Phím tắt bàn phím</div><div class="small subtlest">Hoạt động trên mọi trang web bạn đang đọc.</div></div>
+              <button class="btn subtle" id="scChangeBtn" type="button"><span data-icon="key"></span><span>Đổi phím tắt</span></button>
+            </div>
+            <div class="sc-list" id="scTable"></div>
+            <div class="helper">Phím tắt dùng trên mọi trang web, trừ trang nội bộ của trình duyệt. Nếu trùng với phím của trang web, đổi trong trang phím tắt của trình duyệt.</div>
+          </div>
+
+          <div class="ai-card">
+            <div class="head">
+              <div class="logo"><span data-icon="sparkles"></span></div>
+              <div><div class="h3">Chuột &amp; cử chỉ</div><div class="small subtlest">Gọi dịch nhanh khi đang đọc trên trang web.</div></div>
+            </div>
+            <div class="sc-list" id="scMouse"></div>
+            <div class="helper"><a href="#ai">Đổi trong AI &amp; giọng nói</a></div>
+          </div>
+
+          <div class="ai-card">
+            <div class="head">
+              <div class="logo"><span data-icon="book"></span></div>
+              <div><div class="h3">Trong cửa sổ của Vocab Lock</div><div class="small subtlest">Dùng khi bong bóng dịch, hộp lưu từ hoặc câu hỏi đang mở.</div></div>
+            </div>
+            <div class="sc-list">
+              <div class="sc-line"><div class="sc-action"><div class="t">Đóng bong bóng dịch / hộp lưu từ</div></div><div class="sc-keys"><kbd>Esc</kbd></div></div>
+              <div class="sc-line"><div class="sc-action"><div class="t">Lưu từ trong hộp lưu từ và popup</div></div><div class="sc-keys"><kbd>Ctrl</kbd><kbd>Enter</kbd></div></div>
+              <div class="sc-line"><div class="sc-action"><div class="t">Chọn đáp án ở câu hỏi trắc nghiệm</div></div><div class="sc-keys"><kbd>A</kbd><kbd>B</kbd><kbd>C</kbd><kbd>D</kbd><span class="sc-or">hoặc</span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></div></div>
+            </div>
           </div>
         </div>
       </section>

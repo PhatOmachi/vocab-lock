@@ -181,6 +181,7 @@
   animation:drop .18s cubic-bezier(.15,1,.3,1)}
 .tpop .ptitle{word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tpop .pfoot{flex-wrap:wrap;row-gap:8px}
+.tpop.quick{width:min(300px,calc(100vw - 16px))}
 .tmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}
 .tbig{font-size:20px;line-height:28px;font-weight:600;color:var(--text);word-break:break-word;margin-top:4px}
 .detail{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:13px;line-height:20px;color:var(--text-subtle)}
@@ -1402,6 +1403,27 @@
     placeBubble(state.el.card, state.rect);
   }
 
+  function renderQuickMeaning(state, r) {
+    const { body, foot } = state.el;
+    body.textContent = '';
+    body.append(h('div', { class: 'tbig' }, r.vi));
+    foot.textContent = '';
+    foot.append(
+      btn('Lưu', {
+        kind: 'primary',
+        onclick: () => {
+          closeTranslate();
+          openSaveBox(state.text, { vi: r.vi, context: state.context });
+        }
+      }),
+      h('span', { class: 'grow' }),
+      copyButton(() => r.vi),
+      btn('Chi tiết', {
+        onclick: () => openTranslate(state.text, { context: state.context, rect: state.rect })
+      }));
+    placeBubble(state.el.card, state.rect);
+  }
+
   function renderTranslateSentence(state, r) {
     const { body, foot } = state.el;
     body.textContent = '';
@@ -1442,6 +1464,7 @@
     if (!raw) return;
     const clean = VL.clean(raw, 1000);
     if (!clean) return;
+    const quick = !!opts.quick;
     const context = typeof opts.context === 'string' ? VL.clean(opts.context, 400) : selectionContext(clean);
     let rect = opts.rect ? { ...opts.rect } : null;
     if (!rect) { // mở từ menu chuột phải / phím tắt: đặt bong bóng cạnh chữ đang bôi đen
@@ -1456,7 +1479,7 @@
 
     closeSaveBox();
     ensureHost();
-    const state = { text: clean, context, rect, el: {} };
+    const state = { text: clean, context, rect, quick, el: {} };
     tr = state;
 
     const closeB = h('button', {
@@ -1464,7 +1487,7 @@
     }, I('close', 16));
     const body = h('div', { class: 'pbody' });
     const foot = h('div', { class: 'pfoot' });
-    const card = h('div', { class: 'tpop', role: 'dialog', 'aria-label': 'Dịch nhanh bằng AI' },
+    const card = h('div', { class: quick ? 'tpop quick' : 'tpop', role: 'dialog', 'aria-label': 'Dịch nhanh bằng AI' },
       h('div', { class: 'phead' }, h('h2', { class: 'ptitle' }, clean), closeB), body, foot);
     Object.assign(state.el, { card, body, foot });
     root.appendChild(card);
@@ -1484,6 +1507,16 @@
 
     const msg = h('div', { class: 'imsg', 'aria-live': 'polite' });
     body.append(msg);
+
+    if (quick) {
+      setMsg(msg, 'ai', `${aiName()} đang dịch nghĩa…`, { loading: true });
+      placeBubble(card, rect);
+      const r = await send({ type: 'aiQuickMeaning', text: clean });
+      if (tr !== state) return;
+      if (!r || !r.ok) return renderTranslateError(state, r);
+      return renderQuickMeaning(state, r);
+    }
+
     setMsg(msg, 'ai', `${aiName()} đang dịch…`, { loading: true });
     placeBubble(card, rect);
 
@@ -1531,7 +1564,7 @@
       openSaveBox(msg.text);
       sendResponse({ ok: true });
     } else if (msg.type === 'openTranslate') {
-      openTranslate(msg.text);
+      openTranslate(msg.text, { quick: !!msg.quick });
       sendResponse({ ok: true });
     }
   }
