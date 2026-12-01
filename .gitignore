@@ -12,3 +12,6 @@ desktop.ini
 *.pem
 vocab-lock-*.json
 vocab-lock-*.csv
+
+# Ghi chú nội bộ: spec, plan (không đưa lên GitHub)
+.planning/

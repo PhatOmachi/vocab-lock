@@ -713,12 +713,14 @@ $('#tResetDefault').addEventListener('click', () => {
 const SHORTCUT_ROWS = [
   ['translate-selection', '#scTranslate'],
   ['save-selection', '#scSave'],
-  ['quick-meaning', '#scQuick']
+  ['quick-meaning', '#scQuick'],
+  ['ocr-region', '#scOcr']
 ];
 const SHORTCUT_LABELS = {
   'translate-selection': 'Dịch đầy đủ (nghĩa, phát âm, ví dụ…)',
   'quick-meaning': 'Chỉ dịch nghĩa (nhanh)',
   'save-selection': 'Lưu từ đang bôi đen',
+  'ocr-region': 'Dịch vùng trên màn hình (OCR bằng AI)',
   '_execute_action': 'Mở popup Vocab Lock'
 };
 
@@ -800,6 +802,7 @@ function renderGestureTable() {
     gestureRow('Nhấn Ctrl 2 lần khi đang bôi đen', 'Dịch đầy đủ: nghĩa, phát âm, ví dụ…', ctrlOn),
     gestureRow('Bôi đen chữ → nút ✨', 'Dịch đầy đủ ngay cạnh chữ vừa bôi đen', quickOn),
     gestureRow('Chuột phải → Dịch … bằng AI', 'Dịch đầy đủ khi đang bôi đen chữ', null),
+    gestureRow('Chuột phải → Dịch vùng trên màn hình bằng AI', 'Kéo chọn một vùng để OCR + dịch', null),
     gestureRow('Chuột phải → Lưu … vào Vocab Lock', 'Lưu từ đang bôi đen kèm ngữ cảnh', null)
   );
 }

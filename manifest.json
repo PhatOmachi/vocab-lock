@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Vocab Lock – Học từ vựng khi lướt web",
   "short_name": "Vocab Lock",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Lưu từ tiếng Anh kèm nghĩa tiếng Việt, thỉnh thoảng khóa trình duyệt hỏi lại nghĩa cho đến khi bạn trả lời đúng.",
   "permissions": ["storage", "alarms", "contextMenus", "scripting", "offscreen", "tts"],
   "host_permissions": ["<all_urls>"],
@@ -40,6 +40,10 @@
     "quick-meaning": {
       "suggested_key": { "default": "Alt+W" },
       "description": "Chỉ dịch nghĩa chữ đang bôi đen (nhanh)"
+    },
+    "ocr-region": {
+      "suggested_key": { "default": "Alt+A" },
+      "description": "Dịch vùng trên màn hình bằng AI (OCR)"
     }
   },
   "content_scripts": [

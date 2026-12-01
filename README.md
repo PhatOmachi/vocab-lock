@@ -95,10 +95,27 @@ Kết quả hiện trong một bong bóng nhỏ: nghĩa đúng ngữ cảnh (t�
 
 **Chỉ dịch nghĩa (Alt + W):** chỉ dịch nghĩa của chữ đang bôi đen — nhanh hơn hẳn vì bỏ qua phong cách, mẫu dịch, phiên âm và câu ví dụ. Từ/cụm từ ra 1–3 nghĩa ngắn; câu thì ra bản dịch tự nhiên. Bong bóng gọn có **Lưu**, **Sao chép** và **Chi tiết** — bấm **Chi tiết** để mở bản dịch đầy đủ (nghĩa, phát âm, ví dụ…).
 
+### Dịch vùng màn hình bằng AI (Alt + A)
+
+Dịch chữ nằm trong **ảnh hoặc bất kỳ vùng nào trên trang** — không cần bôi đen được, kiểu Google Lens:
+
+1. Nhấn **Alt + A**, hoặc chuột phải → **Dịch vùng trên màn hình bằng AI**.
+2. Màn hình mờ đi, **kéo chuột** vẽ khung quanh vùng cần dịch (Esc hoặc chuột phải để huỷ).
+3. AI đọc (OCR) rồi dịch EN → VI, và đặt **ảnh đã dịch chồng khít lên vùng gốc, giữ nguyên bố cục** — chữ tiếng Việt nằm đúng vị trí chữ tiếng Anh.
+
+Thanh công cụ nhỏ dưới vùng cho chuyển **Bản dịch / Gốc / Danh sách**, cùng **Sao chép ảnh**, **Tải ảnh**, **Sao chép chữ** (toàn bộ bản dịch). Chế độ **Danh sách** liệt kê từng cặp Anh → Việt và gợi ý “Từ nên học” kèm nút **+ Lưu** để thêm nhanh vào Vocab Lock.
+
+**Cần model có thị giác (vision)**, ví dụ Gemini Flash, GPT-4o-mini, Claude. Chọn model không đọc được ảnh thì extension báo và mời mở cài đặt AI.
+
+Không chụp được ở trang nội bộ của trình duyệt (`chrome://…`, `edge://…`), trang Cửa hàng tiện ích, trình xem PDF gốc của trình duyệt và video có bảo vệ DRM.
+
+**Quyền riêng tư:** ảnh vùng bạn chọn chỉ được gửi tới nhà cung cấp AI bạn đã cấu hình (cùng chỗ với các tính năng AI khác), không gửi đi đâu khác.
+
 ### Phím tắt
 
 - **Alt + Q** — dịch đầy đủ chữ đang bôi đen bằng AI.
 - **Alt + W** — chỉ dịch nghĩa, nhanh nhất.
+- **Alt + A** — dịch một vùng trên màn hình bằng AI (OCR).
 - **Alt + Shift + S** — lưu từ đang bôi đen vào Vocab Lock.
 
 Toàn bộ phím tắt hiện tại, chuột & cử chỉ có trong tab **Quản lý → Phím tắt**. Bấm **Đổi phím tắt** (ở tab đó hoặc trong **AI & giọng nói → Dịch & học cùng AI → Phím tắt bàn phím**) để mở trang `chrome://extensions/shortcuts` hoặc `edge://extensions/shortcuts`. Nếu phím hiện “Chưa đặt”, nghĩa là phím bị trùng với phím khác hoặc chưa được gán — đổi lại ở trang đó. Phím tắt có hiệu lực trên mọi trang web.

@@ -26,6 +26,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: 'vl-save', title: 'Lưu "%s" vào Vocab Lock', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'vl-translate', title: 'Dịch "%s" bằng AI (Vocab Lock)', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'vl-ocr', title: 'Dịch vùng trên màn hình bằng AI (Vocab Lock)', contexts: ['page', 'image', 'selection', 'link'] });
   });
   // Chạy trong hàng đợi chung để không ghi đè từ vừa được thêm cùng lúc
   await serial(async () => {
@@ -168,6 +169,16 @@ function httpErr(c, status, body) {
     detail = (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message || '';
   } catch (e) { /* bỏ qua */ }
   return new AIError('http', `${who} lỗi ${status}${detail ? `: ${String(detail).slice(0, 160)}` : ''}.`);
+}
+
+/** Model không đọc được ảnh: request có ảnh và phản hồi lỗi nhắc tới image/vision/multimodal… */
+const NO_VISION_RE = /image|vision|multimodal|multi-modal|modalit|content.*(type|part)|unsupported.*(input|content)|does not support/i;
+function apiErr(c, res, text, hasImages) {
+  // Chỉ xét lỗi "request không hợp lệ" — 401/403/429 (key, quota) không phải do thiếu thị giác
+  if (hasImages && [400, 415, 422, 500].includes(res.status) && NO_VISION_RE.test(text)) {
+    return new AIError('no-vision', `Model "${c.model}" không đọc được ảnh. Chọn model có thị giác (vd. Gemini Flash, GPT-4o-mini, Claude).`);
+  }
+  return httpErr(c, res.status, text);
 }
 
 function authHeaders(c) {
@@ -354,20 +365,23 @@ function noThinkParams(c) {
 }
 
 /** Gửi 1 prompt, trả về chữ model trả lời — hỗ trợ 3 định dạng API */
-async function llmCall(c, prompt, timeout) {
+async function llmCall(c, prompt, timeout, opts = {}) {
   const settings = await getSettings();
   await loadNoThink();
   const nk = noThinkKey(c);
   const think = settings.aiNoThink && !noThinkUnsupported.has(nk) ? noThinkParams(c) : {};
   const hasThink = Object.keys(think).length > 0;
+  // Ảnh gửi kèm prompt (chỉ tính năng OCR dùng); không có ảnh thì body y hệt bản cũ
+  const images = Array.isArray(opts.images) ? opts.images.filter((im) => im && im.mime && im.data) : [];
 
   if (c.format === 'gemini') {
     const path = `/models/${encodeURIComponent(c.model)}:generateContent`;
     const generationConfig = { responseMimeType: 'application/json', temperature: 0.3 };
     if (hasThink) generationConfig.thinkingConfig = think.thinkingConfig;
+    const gImg = images.map((im) => ({ inline_data: { mime_type: im.mime, data: im.data } }));
     const gBody = () => post({
       systemInstruction: { parts: [{ text: SYSTEM }] },
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: [...gImg, { text: prompt }] }],
       generationConfig
     });
     let { res, text } = await callApi(c, path, gBody(), timeout);
@@ -378,27 +392,34 @@ async function llmCall(c, prompt, timeout) {
       if (res.ok) markNoThink(nk);
     }
     if (res.status === 400 && !/api[ _-]?key/i.test(text)) {
-      ({ res, text } = await callApi(c, path, post({ contents: [{ role: 'user', parts: [{ text: `${SYSTEM}\n\n${prompt}` }] }] }), timeout));
+      ({ res, text } = await callApi(c, path, post({ contents: [{ role: 'user', parts: [...gImg, { text: `${SYSTEM}\n\n${prompt}` }] }] }), timeout));
     }
-    if (!res.ok) throw httpErr(c, res.status, text);
+    if (!res.ok) throw apiErr(c, res, text, images.length);
     return extractText(text);
   }
 
   if (c.format === 'anthropic') {
-    const body = { model: c.model, max_tokens: 1024, system: SYSTEM, temperature: 0.3, messages: [{ role: 'user', content: prompt }] };
+    const content = images.length
+      ? [...images.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } })), { type: 'text', text: prompt }]
+      : prompt;
+    const body = { model: c.model, max_tokens: opts.maxTokens || 1024, system: SYSTEM, temperature: 0.3, messages: [{ role: 'user', content }] };
     let { res, text } = await callApi(c, '/messages', post(body), timeout);
     if (res.status === 400 && /temperature/i.test(text)) {
       delete body.temperature;
       ({ res, text } = await callApi(c, '/messages', post(body), timeout));
     }
-    if (!res.ok) throw httpErr(c, res.status, text);
+    if (!res.ok) throw apiErr(c, res, text, images.length);
     return extractText(text);
   }
 
   // OpenAI-compatible: OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio, vLLM...
-  const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }];
+  const content = images.length
+    ? [...images.map((im) => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.data}` } })), { type: 'text', text: prompt }]
+    : prompt;
+  const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content }];
   // stream:false để router/proxy (9router, LiteLLM…) trả về JSON thường; nếu vẫn stream thì extractText đọc được
   const fullBody = { model: c.model, messages, stream: false, temperature: 0.3, response_format: { type: 'json_object' } };
+  if (opts.maxTokens) fullBody.max_tokens = opts.maxTokens;
   let { res, text } = await callApi(c, '/chat/completions',
     post(hasThink ? { ...fullBody, ...think } : fullBody), timeout);
   // Tham số tắt suy nghĩ có thể bị nhà cung cấp từ chối -> thử lại bỏ chúng, ghi nhớ nếu thành công
@@ -410,7 +431,7 @@ async function llmCall(c, prompt, timeout) {
   if (res.status === 400 || res.status === 422) {
     ({ res, text } = await callApi(c, '/chat/completions', post({ model: c.model, messages, stream: false }), timeout));
   }
-  if (!res.ok) throw httpErr(c, res.status, text);
+  if (!res.ok) throw apiErr(c, res, text, images.length);
   return extractText(text);
 }
 
@@ -425,16 +446,112 @@ function parseJsonLoose(s) {
   throw new AIError('parse', 'Model trả lời không đúng định dạng JSON — thử model khác.');
 }
 
-async function llm(prompt, { timeout = 20000 } = {}) {
+async function llm(prompt, { timeout = 20000, ...opts } = {}) {
   const s = await getSecrets();
   if (!llmReady(s.llm)) throw new AIError('no-key', 'Chưa cấu hình mô hình AI.');
-  return parseJsonLoose(await llmCall(s.llm, prompt, timeout));
+  return parseJsonLoose(await llmCall(s.llm, prompt, timeout, opts));
 }
 
 async function testLlm(c) {
   const out = parseJsonLoose(await llmCall(c, 'Return ONLY this JSON object: {"ok": true}', 25000));
   if (!out || typeof out !== 'object') throw new AIError('parse', 'Model trả lời không đúng định dạng JSON — thử model khác.');
   return true;
+}
+
+/* ---------------- OCR vùng màn hình (Alt+A) ---------------- */
+
+const captureErr = () => new AIError('capture', 'Không chụp được trang này (trang hệ thống, PDF hoặc trang bị chặn).');
+
+/** Chụp ảnh tab đang hiện, cắt đúng vùng người dùng kéo (CSS px), thu nhỏ nếu quá lớn, trả JPEG base64 */
+async function captureRegion(sender, m) {
+  const r = (m && m.rect) || {};
+  const x = Number(r.x), y = Number(r.y), w = Number(r.w), h = Number(r.h), vw = Number(m && m.vw);
+  if (![x, y, w, h, vw].every(Number.isFinite) || vw <= 0) throw new AIError('capture', 'Vùng chọn không hợp lệ.');
+  if (w < 12 || h < 12) throw new AIError('capture', 'Vùng chọn quá nhỏ — kéo một khung lớn hơn.');
+
+  // captureVisibleTab phải chạy trước mọi việc chờ khác để ảnh chụp không dính spinner của trang
+  let dataUrl;
+  try {
+    dataUrl = await chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'png' });
+  } catch (e) {
+    throw captureErr();
+  }
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+  } catch (e) {
+    throw captureErr();
+  }
+
+  // Hệ số thật lấy từ ảnh chụp (đừng tin dpr — zoom trang làm lệch)
+  const sx = bitmap.width / vw;
+  // Lấy phần giao của vùng chọn với ảnh chụp (vùng có thể lấn ra ngoài khung nhìn)
+  const clampX = (v) => Math.max(0, Math.min(bitmap.width, Math.round(v)));
+  const clampY = (v) => Math.max(0, Math.min(bitmap.height, Math.round(v)));
+  const cx = Math.min(clampX(x * sx), bitmap.width - 1), cy = Math.min(clampY(y * sx), bitmap.height - 1);
+  const cw = Math.max(1, clampX((x + w) * sx) - cx);
+  const ch = Math.max(1, clampY((y + h) * sx) - cy);
+  let ow = cw, oh = ch;
+  const long = Math.max(cw, ch);
+  if (long > 1600) { const k = 1600 / long; ow = Math.max(1, Math.round(cw * k)); oh = Math.max(1, Math.round(ch * k)); }
+
+  let buf;
+  try {
+    const cv = new OffscreenCanvas(ow, oh);
+    cv.getContext('2d').drawImage(bitmap, cx, cy, cw, ch, 0, 0, ow, oh);
+    buf = await (await cv.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer();
+  } catch (e) {
+    throw captureErr();
+  } finally {
+    if (bitmap && bitmap.close) bitmap.close();
+  }
+
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return { b64: btoa(bin), width: ow, height: oh };
+}
+
+/** OCR + dịch EN→VI ảnh vùng chọn; trả blocks (box chuẩn hoá 0–1000) và words */
+async function ocrAI(img) {
+  const prompt = `You are an OCR + English→Vietnamese translator for a language learner.
+The image is a screenshot region (${img.width}×${img.height} px). Find every block of readable text (a block = one paragraph, one line of a UI label, one cell or one heading — never single words unless isolated).
+Return ONLY JSON:
+{"blocks":[{"box_2d":[ymin,xmin,ymax,xmax],"en":"...","vi":"..."}],"words":[{"en":"...","vi":"..."}]}
+Rules:
+- box_2d: integers normalized 0–1000 relative to the image (y first), tight around the block's text.
+- en: the original text exactly as shown (keep line breaks as "\\n"). If the text is already Vietnamese or not translatable (numbers, code, brand names), set vi equal to en.
+- vi: natural Vietnamese translation of that block, similar length.
+- Order blocks top-to-bottom, left-to-right. At most 60 blocks.
+- words: up to 6 useful English words/phrases from the image worth learning, "vi" = short Vietnamese meaning.
+- If there is no readable text, return {"blocks":[],"words":[]}.`;
+
+  const r0 = await llm(prompt, { timeout: 45000, images: [{ mime: 'image/jpeg', data: img.b64 }], maxTokens: 4096 });
+  const r = r0 && typeof r0 === 'object' ? r0 : {};
+
+  const clampBox = (b) => {
+    if (!Array.isArray(b) || b.length < 4) return null;
+    const n = b.slice(0, 4).map((v) => Number(v));
+    if (!n.every(Number.isFinite)) return null;
+    const cut = (v) => Math.max(0, Math.min(1000, Math.round(v)));
+    const ymin = Math.min(cut(n[0]), cut(n[2])), ymax = Math.max(cut(n[0]), cut(n[2]));
+    const xmin = Math.min(cut(n[1]), cut(n[3])), xmax = Math.max(cut(n[1]), cut(n[3]));
+    return ymax - ymin > 0 && xmax - xmin > 0 ? [ymin, xmin, ymax, xmax] : null;
+  };
+  const blocks = (Array.isArray(r.blocks) ? r.blocks : []).slice(0, 60).map((b) => {
+    b = b || {};
+    return { box: clampBox(b.box_2d || b.box || b.bbox), en: VL.clean(b.en, 1000), vi: VL.clean(b.vi, 1000) };
+  }).filter((b) => b.en || b.vi);
+  const words = (Array.isArray(r.words) ? r.words : []).slice(0, 6).map((w) => {
+    w = w || {};
+    return { en: VL.clean(w.en, 120), vi: VL.clean(w.vi, 120) };
+  }).filter((w) => w.en);
+  if (!blocks.length) return { ok: false, code: 'empty', error: 'Không thấy chữ nào trong vùng đã chọn.' };
+  return {
+    ok: true, blocks, words,
+    fullText: blocks.map((b) => b.en).filter(Boolean).join('\n'),
+    fullVi: blocks.map((b) => b.vi).filter(Boolean).join('\n')
+  };
 }
 
 const q = (s) => JSON.stringify(String(s || ''));
@@ -1239,6 +1356,22 @@ const handlers = {
     }
   },
 
+  /** Chụp vùng đã chọn rồi OCR + dịch (captureVisibleTab chạy ngay đầu, trước spinner của trang) */
+  async aiOcr(m, sender) {
+    try {
+      if (!sender || !sender.tab) throw captureErr();
+      const img = await captureRegion(sender, m);
+      const r = await ocrAI(img);
+      if (!r.ok) return r;
+      return {
+        ok: true, image: 'data:image/jpeg;base64,' + img.b64, width: img.width, height: img.height,
+        blocks: r.blocks, words: r.words, fullText: r.fullText, fullVi: r.fullVi
+      };
+    } catch (e) {
+      return fail(e);
+    }
+  },
+
   async openOptions(m) {
     await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#' + (m.page || 'ai')) });
     return { ok: true };
@@ -1276,7 +1409,7 @@ const handlers = {
 
 // Việc chỉ đọc / gọi mạng thì chạy song song, không chặn việc chấm bài
 const PARALLEL = new Set(['getPron', 'speak', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram',
-  'aiFill', 'aiGrade', 'aiTranslate', 'aiQuickMeaning', 'aiExplain', 'openOptions', 'recStart', 'recStop', 'recCancel']);
+  'aiFill', 'aiGrade', 'aiTranslate', 'aiQuickMeaning', 'aiExplain', 'aiOcr', 'openOptions', 'recStart', 'recStop', 'recCancel']);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target === 'vl-offscreen') return false;
@@ -1317,13 +1450,15 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab || tab.id < 0) return;
   if (info.menuItemId === 'vl-save') openSaveBox(tab.id, info.selectionText);
   else if (info.menuItemId === 'vl-translate') sendToTab(tab.id, { type: 'openTranslate', text: info.selectionText });
+  else if (info.menuItemId === 'vl-ocr') sendToTab(tab.id, { type: 'startOcr' });
 });
 
 chrome.commands.onCommand.addListener(async (cmd, tab) => {
-  if (cmd !== 'save-selection' && cmd !== 'translate-selection' && cmd !== 'quick-meaning') return;
+  if (cmd !== 'save-selection' && cmd !== 'translate-selection' && cmd !== 'quick-meaning' && cmd !== 'ocr-region') return;
   if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || tab.id < 0) return;
   if (cmd === 'save-selection') openSaveBox(tab.id, null);
   else if (cmd === 'quick-meaning') sendToTab(tab.id, { type: 'openTranslate', text: null, quick: true });
+  else if (cmd === 'ocr-region') sendToTab(tab.id, { type: 'startOcr' });
   else sendToTab(tab.id, { type: 'openTranslate', text: null });
 });

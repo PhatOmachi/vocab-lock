@@ -201,6 +201,40 @@
 .xpanel li{margin:2px 0}
 .xpanel .xex{font-style:italic;color:var(--text-subtle);margin-top:4px}
 .xpanel .xex .vi{display:block;font-style:normal;color:var(--text-subtlest);font-size:12px}
+/* dịch vùng màn hình bằng AI (OCR) */
+.ocrsel{position:fixed;inset:0;pointer-events:auto;cursor:crosshair;background:rgba(0,0,0,.25);
+  touch-action:none;user-select:none;-webkit-user-select:none}
+.ocrhint{position:fixed;top:14px;left:50%;transform:translateX(-50%);pointer-events:none;max-width:calc(100vw - 32px);
+  padding:6px 12px;border-radius:3px;background:var(--surface-overlay);color:var(--text);box-shadow:var(--shadow-overlay);
+  font-size:13px;line-height:20px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ocrrect{position:fixed;pointer-events:none;border:2px solid var(--brand);border-radius:2px;
+  box-shadow:0 0 0 1px #FFFFFF80,0 2px 8px #091E4233}
+.ocrsize{position:fixed;pointer-events:none;padding:2px 6px;border-radius:3px;background:var(--brand);color:var(--text-inverse);
+  font-size:11px;line-height:16px;font-weight:600;white-space:nowrap;box-shadow:var(--shadow-overlay)}
+.ocrframe{position:fixed;pointer-events:none;border:2px solid var(--brand);border-radius:2px;box-shadow:0 0 0 1px #FFFFFF60}
+.ocrlayer{position:fixed;pointer-events:none;display:block;border-radius:2px}
+.ocrtop{position:fixed;pointer-events:auto;display:flex;align-items:center;gap:4px;max-width:calc(100vw - 16px);
+  padding:6px;background:var(--surface-overlay);color:var(--text);border-radius:8px;box-shadow:var(--shadow-overlay);
+  font-size:14px;line-height:20px;overflow-x:auto;animation:drop .18s cubic-bezier(.15,1,.3,1)}
+.ocrtop .btn{height:28px;padding:0 8px;font-size:12px}
+.ocrtop .ibtn{width:28px;height:28px}
+.seg{display:inline-flex;flex:none;background:var(--neutral);border-radius:3px;padding:2px}
+.seg button{flex:none;border:0;border-radius:2px;background:transparent;color:var(--text-subtle);cursor:pointer;
+  font-size:12px;line-height:16px;font-weight:600;padding:4px 8px;white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--surface-overlay);color:var(--text);box-shadow:0 1px 1px #091E4233}
+.ocrbox{width:min(300px,calc(100vw - 16px))}
+.ocrlist{position:fixed;pointer-events:auto;width:min(380px,calc(100vw - 16px));max-height:50vh;overflow:auto;
+  background:var(--surface-overlay);color:var(--text);border-radius:8px;box-shadow:var(--shadow-overlay);
+  font-size:13px;line-height:18px;animation:drop .18s cubic-bezier(.15,1,.3,1)}
+.ocrpairs{padding:6px 0}
+.ocrpair{padding:6px 12px}
+.ocrpair + .ocrpair{border-top:1px solid var(--border)}
+.ocrpair .en{color:var(--text-subtle)}
+.ocrpair .vi{color:var(--text);font-weight:500;margin-top:2px}
+.ocrnone{padding:12px;color:var(--text-subtlest)}
+.ocrlist .twords{margin:0;padding:10px 12px;border-top:1px solid var(--border)}
+.ocrlist .pfoot{padding:8px 12px 12px;border-top:1px solid var(--border)}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 @keyframes rise{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}
 @keyframes drop{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
@@ -215,6 +249,8 @@
   let saveBox = null;
   let quickEl = null, quickData = null, quickTimer = null; // nút dịch nhanh cạnh chữ bôi đen
   let tr = null;        // bong bóng dịch nhanh
+  let ocr = null;       // thẻ dịch vùng màn hình (OCR)
+  let selLayer = null;  // lớp chọn vùng để chụp
   let ctrlDown = false, ctrlClean = false, ctrlTapAt = 0; // theo dõi "nhấn Ctrl 2 lần" để dịch
   let settings = VL.normSettings();
   let caps = { llm: false, llmName: 'AI', deepgram: false, mic: false };
@@ -515,6 +551,7 @@
     hideLock(false); // đổi sang câu hỏi khác: giữ trạng thái tạm dừng, chưa phát lại
     hideQuick();
     closeTranslate();
+    closeOcr();
     ensureHost();
 
     lock = { sig, wordId: w.id, word: w, pq, mode, phase: 'ask', attempts: pq.attempts || 0, el: {} };
@@ -894,6 +931,7 @@
     if (lock) return;
     hideQuick();
     closeTranslate();
+    closeOcr();
     text = VL.clean(text || String(window.getSelection() || ''), 120);
     const pre = prefill && typeof prefill === 'object' ? prefill : null;
     const context = pre && typeof pre.context === 'string' ? VL.clean(pre.context, 400) : selectionContext(text);
@@ -1197,11 +1235,14 @@
 
   function onAnyScroll() {
     if (quickEl) hideQuick();
+    if (ocr) updateOcrPos(ocr);
   }
 
   function onGlobalKey(e) {
     if (e.key !== 'Escape') return;
     hideQuick();
+    if (selLayer) { hideOcrSelection(); return; }
+    if (ocr) { closeOcr(); return; }
     if (tr) closeTranslate();
   }
 
@@ -1459,6 +1500,7 @@
   async function openTranslate(text, opts = {}) {
     hideQuick();
     closeTranslate();
+    closeOcr();
     if (lock) return;
     const raw = String(!text ? String(window.getSelection() || '') : text).trim();
     if (!raw) return;
@@ -1527,6 +1569,568 @@
     else renderTranslateWord(state, r);
   }
 
+  /* ---------- dịch vùng màn hình bằng AI (OCR) ---------- */
+
+  const OCR_FONT = 'system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+
+  function afterTwoFrames() {
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+  }
+
+  const rectBox = (r) => ({ left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h });
+
+  function hideOcrSelection() {
+    if (selLayer) selLayer.remove();
+    selLayer = null;
+  }
+
+  function closeOcr() {
+    if (!ocr) return;
+    const state = ocr;
+    ocr = null;
+    removeOcrPending(state);
+    for (const key of ['canvas', 'toolbar', 'list']) {
+      if (state.el[key]) { state.el[key].remove(); state.el[key] = null; }
+    }
+  }
+
+  /** Lớp phủ chọn vùng: kéo chuột vẽ khung, Esc / chuột phải huỷ */
+  function startOcrSelect() {
+    if (!alive || lock) return;
+    hideQuick();
+    closeTranslate();
+    closeSaveBox();
+    closeOcr();
+    hideOcrSelection();
+    ensureHost();
+
+    const hint = h('div', { class: 'ocrhint' }, 'Kéo để chọn vùng cần dịch · Esc để huỷ');
+    const outline = h('div', { class: 'ocrrect', hidden: true });
+    const size = h('div', { class: 'ocrsize', hidden: true });
+    const layer = h('div', { class: 'ocrsel' }, hint, outline, size);
+    root.appendChild(layer);
+    selLayer = layer;
+
+    const st = { x: 0, y: 0, cx: 0, cy: 0, drag: false };
+    const paint = () => {
+      const left = Math.min(st.x, st.cx), top = Math.min(st.y, st.cy);
+      const w = Math.abs(st.cx - st.x), ht = Math.abs(st.cy - st.y);
+      outline.hidden = false;
+      outline.style.left = `${left}px`;
+      outline.style.top = `${top}px`;
+      outline.style.width = `${w}px`;
+      outline.style.height = `${ht}px`;
+      size.hidden = w < 20 && ht < 20;
+      size.textContent = `${Math.round(w)} × ${Math.round(ht)}`;
+      let sTop = top + ht + 6;
+      if (sTop > window.innerHeight - 24) sTop = Math.max(4, top - 26);
+      size.style.left = `${Math.max(4, Math.min(left + w - 44, window.innerWidth - 84))}px`;
+      size.style.top = `${sTop}px`;
+    };
+
+    layer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.isPrimary === false) return;
+      e.preventDefault();
+      st.drag = true;
+      st.x = st.cx = e.clientX;
+      st.y = st.cy = e.clientY;
+      try { layer.setPointerCapture(e.pointerId); } catch (err) { /* bỏ qua */ }
+      paint();
+    });
+    layer.addEventListener('pointermove', (e) => {
+      if (!st.drag) return;
+      st.cx = e.clientX;
+      st.cy = e.clientY;
+      paint();
+    });
+    layer.addEventListener('pointerup', () => {
+      if (!st.drag) return;
+      st.drag = false;
+      // Kẹp vùng chọn trong khung nhìn (pointer capture cho phép kéo ra ngoài cửa sổ)
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const x0 = Math.max(0, Math.min(st.x, st.cx)), y0 = Math.max(0, Math.min(st.y, st.cy));
+      const x1 = Math.min(vw, Math.max(st.x, st.cx)), y1 = Math.min(vh, Math.max(st.y, st.cy));
+      const rawW = x1 - x0, rawH = y1 - y0;
+      hideOcrSelection();
+      if (rawW < 12 || rawH < 12) return;
+      runOcr({ x: Math.round(x0), y: Math.round(y0), w: Math.round(rawW), h: Math.round(rawH) });
+    });
+    layer.addEventListener('pointercancel', hideOcrSelection);
+    layer.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hideOcrSelection();
+    });
+  }
+
+  /** Chờ 2 khung hình (để lớp phủ biến mất khỏi ảnh chụp), rồi nhờ background chụp vùng */
+  async function runOcr(rect) {
+    if (!alive) return;
+    await afterTwoFrames();
+    if (!alive || lock) return;
+
+    const state = { status: 'loading', rect, sx: window.scrollX, sy: window.scrollY, mode: 'vi', el: {} };
+    ocr = state;
+
+    if (!caps.llm) {
+      try {
+        const d = await VL.getAll();
+        if (ocr !== state) return;
+        settings = d.settings;
+        caps = d.caps;
+      } catch (e) { /* giữ caps cũ */ }
+      if (ocr !== state) return;
+    }
+    if (!caps.llm) return renderOcrNoModel(state);
+
+    const pending = send({
+      type: 'aiOcr',
+      rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
+      dpr: window.devicePixelRatio || 1,
+      vw: window.innerWidth,
+      vh: window.innerHeight
+    });
+    // Thẻ chờ + khung viền chỉ hiện sau 250 ms để không lọt vào ảnh chụp
+    state.timer = setTimeout(() => {
+      state.timer = null;
+      if (ocr !== state || state.status !== 'loading') return;
+      showOcrLoading(state);
+    }, 250);
+
+    const r = await pending;
+    if (state.timer) { clearTimeout(state.timer); state.timer = null; }
+    if (ocr !== state) return;
+    if (!r || !r.ok) return renderOcrError(state, r);
+    renderOcr(state, r);
+  }
+
+  function makeOcrCard() {
+    ensureHost();
+    const body = h('div', { class: 'pbody' });
+    const foot = h('div', { class: 'pfoot' });
+    const closeB = h('button', {
+      class: 'ibtn', type: 'button', title: 'Đóng (Esc)', 'aria-label': 'Đóng', onclick: closeOcr
+    }, I('close', 16));
+    const card = h('div', { class: 'tpop ocrbox', role: 'dialog', 'aria-label': 'Dịch vùng chọn' },
+      h('div', { class: 'phead' }, h('h2', { class: 'ptitle' }, 'Dịch vùng chọn'), closeB), body, foot);
+    root.appendChild(card);
+    return { card, body, foot };
+  }
+
+  function showOcrLoading(state) {
+    const { card, body } = makeOcrCard();
+    state.el.card = card;
+    const msg = h('div', { class: 'imsg ai', 'aria-live': 'polite' });
+    setMsg(msg, 'ai', `${aiName()} đang đọc ảnh…`, { loading: true });
+    body.append(msg);
+    placeBubble(card, rectBox(state.rect));
+    const f = h('div', { class: 'ocrframe' });
+    f.style.left = `${state.rect.x}px`;
+    f.style.top = `${state.rect.y}px`;
+    f.style.width = `${state.rect.w}px`;
+    f.style.height = `${state.rect.h}px`;
+    root.appendChild(f);
+    state.el.frame = f;
+  }
+
+  function removeOcrPending(state) {
+    if (!state) return;
+    if (state.timer) { clearTimeout(state.timer); state.timer = null; }
+    if (state.el.frame) { state.el.frame.remove(); state.el.frame = null; }
+    if (state.el.card) { state.el.card.remove(); state.el.card = null; }
+  }
+
+  function renderOcrNoModel(state) {
+    removeOcrPending(state);
+    state.status = 'error';
+    const { card, body, foot } = makeOcrCard();
+    state.el.card = card;
+    body.append(h('div', { class: 'imsg info' }, I('info', 16), h('span', {}, 'Chưa cấu hình mô hình AI')));
+    foot.append(h('span', { class: 'grow' }), btn('Mở cài đặt AI', {
+      kind: 'primary',
+      onclick: () => { send({ type: 'openOptions', page: 'ai' }); closeOcr(); }
+    }));
+    placeBubble(card, rectBox(state.rect));
+  }
+
+  function renderOcrError(state, r) {
+    removeOcrPending(state);
+    state.status = 'error';
+    const { card, body, foot } = makeOcrCard();
+    state.el.card = card;
+    const msg = h('div', { class: 'imsg', 'aria-live': 'polite' });
+    setMsg(msg, 'error', (r && r.error) || `Không dịch được vùng đã chọn bằng ${aiName()}.`);
+    body.append(msg);
+    foot.append(h('span', { class: 'grow' }));
+    if (r && (r.code === 'no-vision' || r.code === 'no-key')) {
+      foot.append(btn('Mở cài đặt AI', {
+        kind: 'primary',
+        onclick: () => { send({ type: 'openOptions', page: 'ai' }); closeOcr(); }
+      }));
+    }
+    placeBubble(card, rectBox(state.rect));
+  }
+
+  function loadOcrImage(src) {
+    return new Promise((resolve) => {
+      if (!src) return resolve(null);
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function ocrIou(a, b) {
+    const iw = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    const ih = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+    const inter = iw * ih;
+    if (!inter) return 0;
+    const areaA = Math.max(0, a[3] - a[1]) * Math.max(0, a[2] - a[0]);
+    const areaB = Math.max(0, b[3] - b[1]) * Math.max(0, b[2] - b[0]);
+    return inter / (areaA + areaB - inter || 1);
+  }
+
+  /** Tự chuyển sang Danh sách: không box hợp lệ, quá nhiều box chồng nhau, hoặc vùng quá nhỏ */
+  function ocrShouldList(state) {
+    const boxes = state.blocks
+      .map((b) => b.box)
+      .filter((box) => Array.isArray(box) && box.length === 4 && box[2] > box[0] && box[3] > box[1]);
+    if (!boxes.length) return true;
+    if (state.rect.w < 60 || state.rect.h < 24) return true;
+    let pairs = 0, overlap = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        pairs++;
+        if (ocrIou(boxes[i], boxes[j]) > 0.5) overlap++;
+      }
+    }
+    return pairs > 0 && overlap / pairs > 0.4;
+  }
+
+  /** Lấy màu trung vị của các pixel viền ngoài box */
+  function sampleOcrColor(data, W, H, x0, y0, x1, y1, pad) {
+    const xs = Math.max(0, Math.floor(x0) - pad), xe = Math.min(W - 1, Math.ceil(x1) + pad);
+    const ys = Math.max(0, Math.floor(y0) - pad), ye = Math.min(H - 1, Math.ceil(y1) + pad);
+    const rs = [], gs = [], bs = [];
+    const take = (x, y) => {
+      const i = (y * W + x) * 4;
+      rs.push(data[i]); gs.push(data[i + 1]); bs.push(data[i + 2]);
+    };
+    for (let x = xs; x <= xe; x++) { take(x, ys); if (ye !== ys) take(x, ye); }
+    for (let y = ys + 1; y < ye; y++) { take(xs, y); if (xe !== xs) take(xe, y); }
+    if (!rs.length) return null;
+    const med = (arr) => { arr.sort((p, q) => p - q); return arr[arr.length >> 1]; };
+    return [med(rs), med(gs), med(bs)];
+  }
+
+  function wrapOcrText(ctx, text, maxW) {
+    const out = [];
+    for (const para of String(text || '').split('\n')) {
+      const words = para.split(/\s+/).filter(Boolean);
+      if (!words.length) { out.push(''); continue; }
+      let line = '';
+      for (const word of words) {
+        const test = line ? `${line} ${word}` : word;
+        if (line && ctx.measureText(test).width > maxW) { out.push(line); line = word; }
+        else line = test;
+      }
+      if (line) out.push(line);
+    }
+    return out;
+  }
+
+  function ellipsizeOcr(ctx, line, maxW) {
+    if (ctx.measureText(line).width <= maxW) return line;
+    let s = line;
+    while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW) s = s.slice(0, -1);
+    return `${s}…`;
+  }
+
+  function drawOcrBlocks(state, ctx) {
+    const W = state.width, H = state.height;
+    const scale = W / Math.max(1, state.rect.w);
+    const pad = Math.max(1, Math.round(2 * scale));
+    for (let i = 0; i < state.blocks.length; i++) {
+      const b = state.blocks[i];
+      if (!b || !Array.isArray(b.box) || b.box.length !== 4) continue;
+      const [ymin, xmin, ymax, xmax] = b.box;
+      const x0 = Math.max(0, (xmin / 1000) * W), y0 = Math.max(0, (ymin / 1000) * H);
+      const x1 = Math.min(W, (xmax / 1000) * W), y1 = Math.min(H, (ymax / 1000) * H);
+      const bw = x1 - x0, bh = y1 - y0;
+      if (bw < 1 || bh < 1) continue;
+      const col = state.colors[i] || [255, 255, 255];
+      ctx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
+      ctx.fillRect(x0 - pad, y0 - pad, bw + pad * 2, bh + pad * 2);
+      const text = String(b.vi || b.en || '').trim();
+      if (!text) continue;
+      const lum = (0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]) / 255;
+      ctx.fillStyle = lum > 0.55 ? '#111' : '#fff';
+      ctx.textBaseline = 'top';
+      const enLines = Math.max(1, String(b.en || '').split('\n').length);
+      const minFs = Math.max(9 * scale, 1);
+      const maxH = bh * 1.3;
+      let fs = Math.max(minFs, Math.min((bh / enLines) * 0.8, bh * 0.95));
+      let lines, lh, maxLines;
+      for (;;) {
+        ctx.font = `${fs}px ${OCR_FONT}`;
+        lines = wrapOcrText(ctx, text, bw);
+        lh = fs * 1.25;
+        maxLines = Math.max(1, Math.floor(maxH / lh));
+        if (lines.length <= maxLines || fs <= minFs) break;
+        fs = Math.max(minFs, fs - Math.max(0.5, fs * 0.08));
+      }
+      if (lines.length > maxLines) {
+        lines = lines.slice(0, maxLines);
+        lines[maxLines - 1] = ellipsizeOcr(ctx, lines[maxLines - 1], bw);
+      }
+      const totalH = lines.length * lh;
+      let ty = y0 + Math.max(0, (bh - totalH) / 2);
+      if (ty + totalH > y0 + maxH) ty = y0;
+      for (let n = 0; n < lines.length; n++) ctx.fillText(lines[n], x0, ty + n * lh);
+    }
+  }
+
+  function paintOcr(state) {
+    if (!state.canvas || !state.ctx) return;
+    const ctx = state.ctx;
+    ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
+    ctx.drawImage(state.img, 0, 0);
+    if (state.mode === 'vi') drawOcrBlocks(state, ctx);
+  }
+
+  function buildOcrExport(state) {
+    const c = document.createElement('canvas');
+    c.width = state.width;
+    c.height = state.height;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(state.img, 0, 0);
+    drawOcrBlocks(state, ctx);
+    return c;
+  }
+
+  function canvasBlob(canvas) {
+    return new Promise((resolve) => {
+      try { canvas.toBlob((b) => resolve(b), 'image/png'); } catch (e) { resolve(null); }
+    });
+  }
+
+  async function copyOcrImage(state) {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard || !navigator.clipboard.write) return false;
+    const blob = await canvasBlob(buildOcrExport(state));
+    if (!blob) return false;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  async function downloadOcrImage(state) {
+    const blob = await canvasBlob(buildOcrExport(state));
+    if (!blob) return false;
+    const url = URL.createObjectURL(blob);
+    const a = h('a', { href: url, download: `vocab-lock-dich-${Date.now()}.png` });
+    a.style.display = 'none';
+    (document.body || document.documentElement).appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return true;
+  }
+
+  /** Nút hành động đổi nhãn tạm thời để báo kết quả */
+  function ocrActionButton(label, run) {
+    const b = btn(label, { kind: 'subtle' });
+    b.addEventListener('click', async () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      let result = '';
+      try { result = await run(); } catch (e) { result = ''; }
+      b.disabled = false;
+      const span = b.querySelector('span');
+      if (!span || !result) return;
+      span.textContent = result;
+      setTimeout(() => { if (span.isConnected) span.textContent = label; }, 1600);
+    });
+    return b;
+  }
+
+  function makeOcrToolbar(state) {
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Chế độ hiển thị bản dịch' });
+    state.el.modeBtns = {};
+    for (const [key, label] of [['vi', 'Bản dịch'], ['src', 'Gốc'], ['list', 'Danh sách']]) {
+      const b = h('button', { type: 'button', class: key === state.mode ? 'on' : '', onclick: () => setOcrMode(state, key) }, label);
+      state.el.modeBtns[key] = b;
+      seg.append(b);
+    }
+    const copyImg = ocrActionButton('Sao chép ảnh', async () => {
+      const ok = await copyOcrImage(state);
+      if (ok) return 'Đã sao chép';
+      const dl = await downloadOcrImage(state);
+      return dl ? 'Đã tải ảnh' : 'Không xuất được';
+    });
+    const saveImg = btn('Tải ảnh', {
+      kind: 'subtle', icon: 'download',
+      onclick: () => { downloadOcrImage(state); }
+    });
+    const copyTextB = ocrActionButton('Sao chép chữ', async () => {
+      const text = (state.fullVi || state.fullText || '').trim();
+      if (!text) return 'Không có chữ';
+      return (await copyText(text)) ? 'Đã sao chép' : 'Không sao chép được';
+    });
+    const closeB = h('button', {
+      class: 'ibtn', type: 'button', title: 'Đóng (Esc)', 'aria-label': 'Đóng', onclick: closeOcr
+    }, I('close', 16));
+    const bar = h('div', { class: 'ocrtop', role: 'toolbar', 'aria-label': 'Công cụ dịch vùng' },
+      seg, copyImg, saveImg, copyTextB, closeB);
+    root.appendChild(bar);
+    state.el.toolbar = bar;
+    return bar;
+  }
+
+  function setOcrMode(state, mode) {
+    state.mode = mode;
+    for (const [k, b] of Object.entries(state.el.modeBtns || {})) b.className = k === mode ? 'on' : '';
+    if (state.canvas) state.canvas.style.display = mode === 'list' ? 'none' : 'block';
+    if (mode === 'list') {
+      if (!state.el.list) {
+        state.el.list = buildOcrList(state);
+        root.appendChild(state.el.list);
+      }
+      state.el.list.hidden = false;
+    } else {
+      if (state.el.list) state.el.list.hidden = true;
+      paintOcr(state);
+    }
+    placeOcrToolbar(state);
+  }
+
+  function buildOcrList(state) {
+    const el = h('div', { class: 'ocrlist', role: 'dialog', 'aria-label': 'Danh sách bản dịch' });
+    const body = h('div', {});
+    const pairs = state.blocks.filter((b) => String(b.en || '').trim() || String(b.vi || '').trim());
+    if (pairs.length) {
+      const wrap = h('div', { class: 'ocrpairs' });
+      for (const b of pairs) {
+        wrap.append(h('div', { class: 'ocrpair' },
+          h('div', { class: 'en' }, b.en || ''),
+          h('div', { class: 'vi' }, b.vi || '')));
+      }
+      body.append(wrap);
+    } else {
+      body.append(h('div', { class: 'ocrnone' }, 'Không thấy chữ nào trong vùng đã chọn.'));
+    }
+    if (state.words.length) {
+      const words = h('div', { class: 'twords' }, h('div', { class: 'prompt' }, 'Từ nên học'));
+      for (const w of state.words) {
+        words.append(h('div', { class: 'tword' },
+          h('span', { class: 'en' }, w.en),
+          h('span', { class: 'vi' }, w.vi ? `– ${w.vi}` : ''),
+          btn('+ Lưu', {
+            onclick: () => {
+              const context = String(state.fullText || '').slice(0, 400);
+              closeOcr();
+              openSaveBox(w.en, { vi: w.vi, context });
+            }
+          })));
+      }
+      body.append(words);
+    }
+    el.append(body);
+    const foot = h('div', { class: 'pfoot' }, h('span', { class: 'grow' }));
+    if (String(state.fullText || '').trim() && caps.llm) {
+      foot.append(explainButton(() => ({ en: state.fullText, vi: state.fullVi, context: '' }), body));
+    }
+    el.append(foot);
+    return el;
+  }
+
+  function updateOcrPos(state) {
+    if (!state) return;
+    const dx = window.scrollX - state.sx, dy = window.scrollY - state.sy;
+    if (state.canvas) {
+      state.canvas.style.left = `${state.rect.x - dx}px`;
+      state.canvas.style.top = `${state.rect.y - dy}px`;
+    }
+    if (state.el.frame) {
+      state.el.frame.style.left = `${state.rect.x - dx}px`;
+      state.el.frame.style.top = `${state.rect.y - dy}px`;
+    }
+    if (state.el.toolbar) placeOcrToolbar(state);
+  }
+
+  function placeOcrToolbar(state) {
+    const bar = state.el.toolbar;
+    if (!bar) return;
+    const m = 8, vw = window.innerWidth, vh = window.innerHeight;
+    const dx = window.scrollX - state.sx, dy = window.scrollY - state.sy;
+    const vx = state.rect.x - dx, vy = state.rect.y - dy;
+    const bw = bar.offsetWidth, bh = bar.offsetHeight;
+    const left = Math.max(m, Math.min(vx, vw - bw - m));
+    let top = vy + state.rect.h + m;
+    if (top + bh > vh - m) {
+      const above = vy - bh - m;
+      top = above >= m ? above : Math.max(m, Math.min(top, vh - bh - m));
+    }
+    bar.style.left = `${left}px`;
+    bar.style.top = `${top}px`;
+    const list = state.el.list;
+    if (list && state.mode === 'list' && !list.hidden) {
+      const lw = list.offsetWidth, lh = list.offsetHeight;
+      let ltop = top + bh + m;
+      if (ltop + lh > vh - m) ltop = top - lh - m;
+      if (ltop < m) ltop = Math.max(m, vh - lh - m);
+      list.style.left = `${Math.max(m, Math.min(left, vw - lw - m))}px`;
+      list.style.top = `${ltop}px`;
+    }
+  }
+
+  async function renderOcr(state, r) {
+    removeOcrPending(state);
+    const img = await loadOcrImage(r.image);
+    if (ocr !== state) return;
+    if (!img) return renderOcrError(state, { error: 'Không đọc được ảnh vùng đã chọn.' });
+
+    state.status = 'done';
+    state.img = img;
+    state.width = img.naturalWidth || r.width || 1;
+    state.height = img.naturalHeight || r.height || 1;
+    state.scale = state.width / Math.max(1, state.rect.w);
+    state.blocks = (Array.isArray(r.blocks) ? r.blocks : []).filter((b) => b && typeof b === 'object');
+    state.words = (Array.isArray(r.words) ? r.words : []).filter((w) => w && w.en);
+    state.fullText = typeof r.fullText === 'string' ? r.fullText : state.blocks.map((b) => b.en || '').filter(Boolean).join('\n');
+    state.fullVi = typeof r.fullVi === 'string' ? r.fullVi : state.blocks.map((b) => b.vi || '').filter(Boolean).join('\n');
+    state.mode = ocrShouldList(state) ? 'list' : 'vi';
+
+    const canvas = h('canvas', { class: 'ocrlayer', 'aria-hidden': 'true' });
+    canvas.width = state.width;
+    canvas.height = state.height;
+    canvas.style.width = `${state.rect.w}px`;
+    canvas.style.height = `${state.rect.h}px`;
+    state.canvas = canvas;
+    state.ctx = canvas.getContext('2d');
+    state.ctx.drawImage(img, 0, 0);
+    let pixels = null;
+    try { pixels = state.ctx.getImageData(0, 0, state.width, state.height); } catch (e) { pixels = null; }
+    const pad = Math.max(1, Math.round(2 * state.scale));
+    state.colors = state.blocks.map((b) => {
+      if (!pixels || !Array.isArray(b.box) || b.box.length !== 4) return [255, 255, 255];
+      const [ymin, xmin, ymax, xmax] = b.box;
+      const col = sampleOcrColor(pixels.data, state.width, state.height,
+        (xmin / 1000) * state.width, (ymin / 1000) * state.height,
+        (xmax / 1000) * state.width, (ymax / 1000) * state.height, pad);
+      return col || [255, 255, 255];
+    });
+    pixels = null;
+
+    root.appendChild(canvas);
+    updateOcrPos(state);
+    makeOcrToolbar(state);
+    setOcrMode(state, state.mode);
+  }
+
   /* ---------- đồng bộ trạng thái với storage ---------- */
 
   async function sync() {
@@ -1566,6 +2170,9 @@
     } else if (msg.type === 'openTranslate') {
       openTranslate(msg.text, { quick: !!msg.quick });
       sendResponse({ ok: true });
+    } else if (msg.type === 'startOcr') {
+      startOcrSelect();
+      sendResponse({ ok: true });
     }
   }
 
@@ -1574,6 +2181,8 @@
     alive = false;
     hideQuick();
     closeTranslate();
+    hideOcrSelection();
+    closeOcr();
     hideLock();
     closeSaveBox();
     for (const t of BLOCKED) window.removeEventListener(t, guard, true);
@@ -1615,7 +2224,7 @@
   whenRoot(() => {
     sync();
     rootObserver = new MutationObserver(() => {
-      if ((lock || saveBox || tr || quickEl) && host && !host.isConnected) ensureHost();
+      if ((lock || saveBox || tr || quickEl || ocr || selLayer) && host && !host.isConnected) ensureHost();
     });
     rootObserver.observe(document.documentElement, { childList: true });
   });
