@@ -29,7 +29,8 @@ var VL = (() => {
     translateTrigger: 'altdblclick', // 'altdblclick' = giữ Alt + nhấp đúp vào từ; 'ctrldouble' = nhấn Ctrl 2 lần khi đang bôi đen; 'off'
     aiNoThink: true,                // AI: yêu cầu model tắt/giảm "suy nghĩ" để trả lời nhanh hơn
     pageTrMode: 'a',                // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
-    pageTrMaxBlocks: 300            // Dịch trang: trần số khối dịch mỗi lần bật
+    pageTrMaxBlocks: 300,           // Dịch trang: trần số khối dịch mỗi lần bật
+    deepgramVoice: 'aura-2-thalia-en' // Giọng Deepgram Aura đọc câu ở popover soi câu
   };
 
   /** Nhà cung cấp AI có sẵn — chỉ để điền nhanh, Base URL / model sửa tự do được */

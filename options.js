@@ -344,6 +344,7 @@ function fillSettingsForm() {
   $('#sAiGrade').checked = !!s.aiGrade;
   $('#sNoThink').checked = s.aiNoThink !== false;
   $('#sVoice').checked = !!s.voiceAnswer;
+  $('#dgVoice').value = s.deepgramVoice || 'aura-2-thalia-en';
   $('#tStyle').value = s.translateStyle || 'natural';
   $('#tTrigger').value = s.translateTrigger || 'altdblclick';
   // Ô đang gõ thì không ghi đè để con trỏ khỏi nhảy
@@ -380,6 +381,7 @@ async function saveSettings(patch = {}) {
     aiGrade: $('#sAiGrade').checked,
     aiNoThink: $('#sNoThink').checked,
     voiceAnswer: $('#sVoice').checked,
+    deepgramVoice: $('#dgVoice').value || 'aura-2-thalia-en',
     translateStyle: $('#tStyle').value || 'natural',
     translateTrigger: $('#tTrigger').value || 'altdblclick',
     translateInstructions: VL.cleanText($('#tInstr').value, 1000),
@@ -399,7 +401,7 @@ async function saveSettings(patch = {}) {
   flagTimer = setTimeout(() => flag('success', 'Đã lưu thay đổi'), 250);
 }
 
-for (const id of ['sEnabled', 'sPauseMedia', 'sAccents', 'sAccent', 'sAutoSpeak', 'sAiFill', 'sAiGrade', 'sNoThink', 'sVoice']) {
+for (const id of ['sEnabled', 'sPauseMedia', 'sAccents', 'sAccent', 'sAutoSpeak', 'sAiFill', 'sAiGrade', 'sNoThink', 'sVoice', 'dgVoice']) {
   $('#' + id).addEventListener('change', () => saveSettings());
 }
 for (const id of ['sMin', 'sMax', 'sAuto']) {
@@ -627,6 +629,21 @@ $('#dSave').addEventListener('click', saveDeepgramKey);
 $('#dModel').addEventListener('change', async () => {
   const c = await chrome.runtime.sendMessage({ type: 'getAiConfig' });
   if (c && c.deepgram.set) saveDeepgramKey();
+});
+
+$('#dgTry').addEventListener('click', async () => {
+  const b = $('#dgTry');
+  b.disabled = true;
+  setMsg($('#dgMsg'), 'info', 'Đang phát…', true);
+  const r = await chrome.runtime.sendMessage({ type: 'speakSentence', en: 'This is how this voice sounds.', slow: false });
+  b.disabled = false;
+  if (r && r.ok) {
+    setMsg($('#dgMsg'), 'success', r.via === 'deepgram'
+      ? 'Đang đọc bằng Deepgram Aura.'
+      : 'Đang đọc bằng giọng của trình duyệt (chưa có key Deepgram hoặc Deepgram lỗi).');
+  } else {
+    setMsg($('#dgMsg'), 'error', 'Không phát được âm thanh.');
+  }
 });
 
 function renderMic(state) {

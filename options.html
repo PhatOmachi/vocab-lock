@@ -243,6 +243,22 @@
               <label class="flabel" for="dModel">Model</label>
               <div class="tf"><select id="dModel"><option value="nova-3" data-desc="Mới nhất, chính xác nhất">nova-3 (khuyên dùng)</option><option value="nova-2" data-desc="Bản cũ — dùng khi nova-3 không hỗ trợ ngôn ngữ">nova-2</option></select></div>
             </div>
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="dgVoice">Giọng đọc câu (Aura)</label>
+              <div class="tf"><select id="dgVoice">
+                <option value="aura-2-thalia-en">Thalia (nữ, Mỹ)</option>
+                <option value="aura-2-andromeda-en">Andromeda (nữ, Mỹ)</option>
+                <option value="aura-2-helena-en">Helena (nữ, Mỹ)</option>
+                <option value="aura-2-asteria-en">Asteria (nữ, Mỹ)</option>
+                <option value="aura-2-athena-en">Athena (nữ, Mỹ)</option>
+                <option value="aura-2-apollo-en">Apollo (nam, Mỹ)</option>
+                <option value="aura-2-arcas-en">Arcas (nam, Mỹ)</option>
+                <option value="aura-2-aries-en">Aries (nam, Mỹ)</option>
+              </select></div>
+              <div class="helper">Dùng cho nút 🔊 khi soi câu. Chưa có key Deepgram thì đọc bằng giọng của trình duyệt.</div>
+              <button class="btn" id="dgTry" type="button">Nghe thử</button>
+              <div class="imsg" id="dgMsg"></div>
+            </div>
             <div class="divider"></div>
             <div class="setting">
               <div><div class="t">Quyền dùng micro</div><div class="d" id="micDesc">Cần cấp một lần để extension thu âm khi bạn luyện nói.</div></div>

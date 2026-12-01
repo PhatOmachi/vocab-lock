@@ -808,6 +808,37 @@ Rules:
   };
 }
 
+/* ---------------- Soi câu (popover M2) ---------------- */
+
+const sentenceCache = new Map();
+
+/** Soi câu EN + bản dịch VI: cặp từ đáng học, cấu trúc, ngữ pháp; cache 300 mục theo en|vi */
+async function analyzeSentenceAI(en, vi) {
+  const ck = `${en}|${vi}`;
+  const hit = sentenceCache.get(ck);
+  if (hit) return hit;
+  const r = await llm(
+`A Vietnamese learner is reading this English sentence and its Vietnamese translation.
+EN: ${q(en)}
+VI: ${q(vi)}
+Return ONLY JSON: {"pairs":[{"en":"...","vi":"..."}],"structure":"...","grammar":[{"name":"...","explain":"..."}]}
+- pairs: up to 8 words/phrases from EN worth learning, "en" exactly as in EN, "vi" the matching part of VI (or a short meaning).
+- structure: the sentence pattern, e.g. "S + has been + V3 + by + O".
+- grammar: up to 3 points; "name" in Vietnamese (e.g. "Bị động, hiện tại hoàn thành"), "explain" one short Vietnamese sentence.`, { timeout: 25000 });
+  const out = {
+    ok: true,
+    pairs: (Array.isArray(r.pairs) ? r.pairs : []).slice(0, 8)
+      .map((p) => ({ en: VL.clean(p && p.en, 120), vi: VL.clean(p && p.vi, 160) }))
+      .filter((p) => p.en && p.vi),
+    structure: VL.clean(r.structure, 300),
+    grammar: (Array.isArray(r.grammar) ? r.grammar : []).slice(0, 3)
+      .map((g) => ({ name: VL.clean(g && g.name, 120), explain: VL.clean(g && g.explain, 300) }))
+      .filter((g) => g.name && g.explain)
+  };
+  cacheSet(sentenceCache, ck, out, 300);
+  return out;
+}
+
 /* ---------------- Deepgram (thu âm qua offscreen) ---------------- */
 
 async function testDeepgram(key) {
@@ -1169,6 +1200,61 @@ async function ttsSpeak(text, accent, slow) {
   });
 }
 
+/* ---------------- Đọc câu bằng Deepgram Aura (M2) ---------------- */
+
+const speakCache = new Map();
+
+/** ArrayBuffer -> base64 theo từng khối để audio dài không tràn stack */
+function bufToB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  }
+  return btoa(s);
+}
+
+/**
+ * Đọc cả câu: có key Deepgram thì gọi Aura trong service worker rồi phát qua offscreen;
+ * không có key hoặc Deepgram lỗi thì rơi về chrome.tts. Không bao giờ ném lỗi.
+ */
+async function speakSentence(m) {
+  const en = VL.clean(m && m.en, 600);
+  if (!en) return { ok: false, via: 'tts' };
+  const slow = !!(m && m.slow);
+  const s = await getSettings();
+  const accent = s.accent;
+  const voice = VL.clean(s.deepgramVoice, 80) || 'aura-2-thalia-en';
+  const ck = `${voice}|${en}`;
+
+  try {
+    const secrets = await getSecrets();
+    if (!secrets.deepgramKey) throw new AIError('no-key', 'Chưa có key Deepgram.');
+    let url = speakCache.get(ck);
+    if (!url) {
+      const res = await fetchT(DEEPGRAM_BASE + 'speak?model=' + encodeURIComponent(voice), {
+        method: 'POST',
+        headers: { Authorization: 'Token ' + secrets.deepgramKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: en })
+      }, 20000);
+      if (!res.ok) throw new AIError('http', `Deepgram lỗi ${res.status}.`);
+      url = 'data:audio/mpeg;base64,' + bufToB64(await res.arrayBuffer());
+      cacheSet(speakCache, ck, url, 30);
+    }
+    if (await playAudio(url, slow ? 0.75 : 1)) return { ok: true, via: 'deepgram' };
+    throw new AIError('play', 'Không phát được audio.');
+  } catch (e) {
+    // Không có key / Deepgram 400-401-403 / mạng / phát lỗi -> giọng trình duyệt
+    try {
+      const ok = await ttsSpeak(en, accent, slow);
+      return { ok, via: 'tts' };
+    } catch (e2) {
+      return { ok: false, via: 'tts' };
+    }
+  }
+}
+
 /* ===================== Xử lý tin nhắn ===================== */
 
 /** Ghép cấu hình từ form. Để trống API key = dùng lại key đã lưu (nếu vẫn cùng Base URL) */
@@ -1294,6 +1380,8 @@ const handlers = {
     const ok = await ttsSpeak(en, s.accent, m.slow);
     return { ok, via: ok ? 'tts' : 'none', slow: !!m.slow };
   },
+
+  speakSentence: (m) => speakSentence(m),
 
   async backfillPron() {
     backfillPron();
@@ -1447,6 +1535,18 @@ const handlers = {
     }
   },
 
+  /** Soi câu trong popover dịch trang: cặp từ, cấu trúc, ngữ pháp */
+  async aiAnalyzeSentence(m) {
+    const en = VL.clean(m && m.en, 800);
+    const vi = VL.clean(m && m.vi, 1500);
+    if (!en) return { ok: false, error: 'Không có câu để soi.' };
+    try {
+      return await analyzeSentenceAI(en, vi);
+    } catch (e) {
+      return fail(e);
+    }
+  },
+
   /** Chụp vùng đã chọn rồi OCR + dịch (captureVisibleTab chạy ngay đầu, trước spinner của trang) */
   async aiOcr(m, sender) {
     try {
@@ -1499,8 +1599,8 @@ const handlers = {
 };
 
 // Việc chỉ đọc / gọi mạng thì chạy song song, không chặn việc chấm bài
-const PARALLEL = new Set(['getPron', 'speak', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram',
-  'aiFill', 'aiGrade', 'aiTranslate', 'aiTranslateBatch', 'pageTrStart', 'aiQuickMeaning', 'aiExplain', 'aiOcr', 'openOptions', 'recStart', 'recStop', 'recCancel']);
+const PARALLEL = new Set(['getPron', 'speak', 'speakSentence', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram',
+  'aiFill', 'aiGrade', 'aiTranslate', 'aiTranslateBatch', 'pageTrStart', 'aiQuickMeaning', 'aiExplain', 'aiAnalyzeSentence', 'aiOcr', 'openOptions', 'recStart', 'recStop', 'recCancel']);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target === 'vl-offscreen') return false;
