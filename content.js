@@ -1104,6 +1104,19 @@
     quickEl.style.top = `${top}px`;
   }
 
+  /** Vùng chọn nằm trên chữ đã dịch của tính năng dịch trang -> trả về câu tiếng Anh gốc */
+  function ptSourceText(sel) {
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+    const range = sel.getRangeAt(0);
+    const el = (n) => (n && n.nodeType === 1 ? n : n && n.parentElement);
+    const trEl = el(range.commonAncestorContainer) && el(range.commonAncestorContainer).closest('vl-tr');
+    const scope = trEl || (el(range.commonAncestorContainer) && el(range.commonAncestorContainer).closest('vl-s'));
+    if (!scope) return null;
+    const list = scope.matches('vl-s') ? [scope] : [...scope.querySelectorAll('vl-s')].filter((s) => range.intersectsNode(s));
+    const en = list.map((s) => s.getAttribute('data-en') || '').filter(Boolean).join(' ');
+    return en || null;
+  }
+
   function onSelectionMouseUp(e) {
     if (e.button !== 0 || lock || saveBox) return;
     if (!settings.quickTranslate || !caps.llm) return;
@@ -1117,7 +1130,7 @@
     if (inUiNode(range.commonAncestorContainer)) return;
     // Đang gõ trong ô nhập / trình soạn thảo thì không hiện nút (tránh vướng khi bôi đen để sửa chữ)
     if (inEditable(range.commonAncestorContainer)) return;
-    const raw = String(sel).trim();
+    const raw = (ptSourceText(sel) || String(sel)).trim();
     if (!raw || raw.length > 1000) return;
     const text = VL.clean(raw, 1000);
     if (!text) return;
@@ -1159,7 +1172,7 @@
     } catch (err) { return null; }
     if (inUiNode(range.commonAncestorContainer)) return null;
     if (inEditable(range.commonAncestorContainer)) return null;
-    const raw = String(sel).trim();
+    const raw = (ptSourceText(sel) || String(sel)).trim();
     if (!raw || raw.length > 1000) return null;
     const text = VL.clean(raw, 1000);
     if (!text) return null;
@@ -1240,10 +1253,15 @@
 
   function onGlobalKey(e) {
     if (e.key !== 'Escape') return;
+    const had = !!(quickEl || selLayer || ocr || tr); // có UI của content.js đang mở
     hideQuick();
     if (selLayer) { hideOcrSelection(); return; }
     if (ocr) { closeOcr(); return; }
-    if (tr) closeTranslate();
+    if (tr) { closeTranslate(); return; }
+    // Không có UI nào của mình để đóng -> nhường Esc cho tính năng dịch trang
+    if (!had) {
+      try { document.dispatchEvent(new CustomEvent('vl-pt-esc-' + chrome.runtime.id)); } catch (err) {}
+    }
   }
 
   function closeTranslate() {
@@ -1502,7 +1520,7 @@
     closeTranslate();
     closeOcr();
     if (lock) return;
-    const raw = String(!text ? String(window.getSelection() || '') : text).trim();
+    const raw = String(!text ? (ptSourceText(window.getSelection()) || String(window.getSelection() || '')) : text).trim();
     if (!raw) return;
     const clean = VL.clean(raw, 1000);
     if (!clean) return;
@@ -2168,7 +2186,7 @@
       openSaveBox(msg.text);
       sendResponse({ ok: true });
     } else if (msg.type === 'openTranslate') {
-      openTranslate(msg.text, { quick: !!msg.quick });
+      openTranslate(ptSourceText(window.getSelection()) || msg.text, { quick: !!msg.quick });
       sendResponse({ ok: true });
     } else if (msg.type === 'startOcr') {
       startOcrSelect();

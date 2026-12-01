@@ -714,13 +714,15 @@ const SHORTCUT_ROWS = [
   ['translate-selection', '#scTranslate'],
   ['save-selection', '#scSave'],
   ['quick-meaning', '#scQuick'],
-  ['ocr-region', '#scOcr']
+  ['ocr-region', '#scOcr'],
+  ['translate-page', '#scPage']
 ];
 const SHORTCUT_LABELS = {
   'translate-selection': 'Dịch đầy đủ (nghĩa, phát âm, ví dụ…)',
   'quick-meaning': 'Chỉ dịch nghĩa (nhanh)',
   'save-selection': 'Lưu từ đang bôi đen',
   'ocr-region': 'Dịch vùng trên màn hình (OCR bằng AI)',
+  'translate-page': 'Dịch nội dung chính của trang (AI)',
   '_execute_action': 'Mở popup Vocab Lock'
 };
 
@@ -750,8 +752,12 @@ async function renderShortcuts() {
     const sc = byName.get(name);
     const raw = sc && sc.shortcut ? String(sc.shortcut).trim() : '';
     if (!raw) {
-      box.append(el('span', { className: 'sc-empty', textContent: 'Chưa đặt' }),
-        el('span', { className: 'sc-warn', textContent: 'Phím bị trùng hoặc chưa gán' }));
+      if (name === 'translate-page') {
+        box.append(el('span', { className: 'sc-empty', textContent: 'Chưa gán — gán tại chrome://extensions/shortcuts' }));
+      } else {
+        box.append(el('span', { className: 'sc-empty', textContent: 'Chưa đặt' }),
+          el('span', { className: 'sc-warn', textContent: 'Phím bị trùng hoặc chưa gán' }));
+      }
       continue;
     }
     for (const part of raw.split(/\s*\+\s*/)) box.append(el('kbd', { textContent: part }));

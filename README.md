@@ -111,6 +111,27 @@ Không chụp được ở trang nội bộ của trình duyệt (`chrome://…`
 
 **Quyền riêng tư:** ảnh vùng bạn chọn chỉ được gửi tới nhà cung cấp AI bạn đã cấu hình (cùng chỗ với các tính năng AI khác), không gửi đi đâu khác.
 
+### Dịch nội dung chính của trang
+
+Dịch riêng phần nội dung chính (bài báo, post + comment), bỏ qua menu, sidebar, footer, quảng cáo. Cách bật:
+
+- Chuột phải trên trang → **Dịch nội dung chính trang này (AI)**, hoặc
+- Bấm icon extension → nút **Dịch trang** trong popup, hoặc
+- Gán phím riêng cho lệnh **Dịch nội dung chính của trang (AI)** tại `chrome://extensions/shortcuts` (extension không đặt phím sẵn) rồi nhấn phím đó.
+
+Bản dịch hiện dần theo phần đang cuộn tới. Thanh công cụ góc dưới phải cho:
+
+- **A · Việt** — thay chữ tiếng Anh bằng tiếng Việt (mặc định). **Giữ Shift** khi rê chuột lên một khối để xem lại câu gốc; nhả Shift trở lại tiếng Việt.
+- **B · Song ngữ** — giữ nguyên tiếng Anh và chèn bản dịch ngay bên dưới.
+- **Dừng / Tiếp** — tạm dừng hoặc tiếp tục dịch. **Gỡ** — xoá bản dịch, trả trang về nguyên trạng (bấm lại lệnh bật cũng gỡ).
+- **Chọn vùng khác** — chọn tay vùng nội dung cần dịch khi extension đoán chưa đúng.
+
+Bôi đen chữ tiếng Việt đã dịch rồi bấm **Alt + Q** (hoặc nút **Dịch** cạnh vùng chọn) để xem chi tiết câu **tiếng Anh gốc** trong bong bóng dịch quen thuộc.
+
+Giới hạn: không dịch trong iframe; mỗi lần bật dịch tối đa **300 khối** (phần vượt quá hiện trên thanh công cụ).
+
+**Quyền riêng tư:** chỉ khi bạn bật tính năng, chữ của phần nội dung chính mới được gửi tới **nhà cung cấp AI bạn đã cấu hình** (cùng nơi với các tính năng AI khác), không gửi đi đâu khác.
+
 ### Phím tắt
 
 - **Alt + Q** — dịch đầy đủ chữ đang bôi đen bằng AI.
