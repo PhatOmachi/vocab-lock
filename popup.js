@@ -196,6 +196,15 @@ $('quizNow').addEventListener('click', async () => {
   else setMsg($('addMsg'), 'error', 'Chưa có từ nào đang học để hỏi.');
 });
 
+$('pageTr').addEventListener('click', async () => {
+  const btn = $('pageTr');
+  btn.disabled = true;
+  const r = await chrome.runtime.sendMessage({ type: 'pageTrStart' });
+  btn.disabled = false;
+  if (r && r.ok) { window.close(); return; }
+  setMsg($('addMsg'), 'error', (r && r.error) || 'Không dịch được trang này.');
+});
+
 $('openOptions').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'local') render(); });

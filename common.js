@@ -27,7 +27,9 @@ var VL = (() => {
     quickTranslate: true,           // hiện nút Dịch nhỏ cạnh chữ vừa bôi đen (khi đã cấu hình AI)
     translateApplyToFill: true,     // áp dụng phong cách dịch cho "Tự điền khi lưu từ"
     translateTrigger: 'altdblclick', // 'altdblclick' = giữ Alt + nhấp đúp vào từ; 'ctrldouble' = nhấn Ctrl 2 lần khi đang bôi đen; 'off'
-    aiNoThink: true                 // AI: yêu cầu model tắt/giảm "suy nghĩ" để trả lời nhanh hơn
+    aiNoThink: true,                // AI: yêu cầu model tắt/giảm "suy nghĩ" để trả lời nhanh hơn
+    pageTrMode: 'a',                // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
+    pageTrMaxBlocks: 300            // Dịch trang: trần số khối dịch mỗi lần bật
   };
 
   /** Nhà cung cấp AI có sẵn — chỉ để điền nhanh, Base URL / model sửa tự do được */
