@@ -126,6 +126,12 @@ Bản dịch hiện dần theo phần đang cuộn tới. Thanh công cụ góc 
 - **Dừng / Tiếp** — tạm dừng hoặc tiếp tục dịch. **Gỡ** — xoá bản dịch, trả trang về nguyên trạng (bấm lại lệnh bật cũng gỡ).
 - **Chọn vùng khác** — chọn tay vùng nội dung cần dịch khi extension đoán chưa đúng.
 
+- **Nhớ cho trang này** — sau khi chọn vùng bằng tay, lưu lại để lần sau trên cùng trang web tự dịch đúng vùng đó.
+
+**Soi câu:** bấm vào một câu tiếng Việt đã dịch để mở khung soi câu: câu gốc + nút 🔊 đọc câu (bấm lần hai để đọc chậm), các cặp từ đáng học (rê chuột để tô sáng, bấm **+** để lưu vào danh sách từ), cấu trúc câu và điểm ngữ pháp. Dùng **← / →** để chuyển câu, **Esc** hoặc bấm ra ngoài để đóng. Câu nằm trong link (tiêu đề bài, tiêu đề post) vẫn bấm mở link như thường — rê chuột lên câu rồi bấm nút **🔍** để soi.
+
+Đọc câu dùng **Deepgram Aura** nếu bạn đã nhập key Deepgram (chọn giọng và bấm **Nghe thử** trong trang Quản lý); không có key hoặc Deepgram lỗi thì dùng giọng đọc của trình duyệt.
+
 Bôi đen chữ tiếng Việt đã dịch rồi bấm **Alt + Q** (hoặc nút **Dịch** cạnh vùng chọn) để xem chi tiết câu **tiếng Anh gốc** trong bong bóng dịch quen thuộc.
 
 Giới hạn: không dịch trong iframe; mỗi lần bật dịch tối đa **300 khối** (phần vượt quá hiện trên thanh công cụ).

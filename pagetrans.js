@@ -59,6 +59,14 @@
     pickReturn: null,   // khung cũ để quay lại nếu huỷ "Chọn vùng khác"
     hoverBlock: null,   // khối đang hover (cho Shift)
 
+    popover: null,      // { sid, el, close } popover soi câu đang mở
+    searchBtn: null,    // nút 🔍 cho câu trong link
+    searchSid: 0,       // sid mà nút 🔍 đang trỏ tới
+    searchHideTimer: 0,
+    analyze: new Map(), // sid -> { state:'loading'|'done'|'error', data, error }
+    lastSpeak: null,    // { sid, count } để click 🔊 lần hai đọc chậm
+    canRemember: false, // đã chọn khung thủ công -> hiện "Nhớ cho trang này"
+
     quizHidden: false,
     quizWasPaused: false
   };
@@ -104,6 +112,51 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
   pointer-events: none; background: #172b4d; color: #fff; padding: 7px 14px; border-radius: 8px;
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   box-shadow: 0 4px 18px rgba(9, 30, 66, .3); }
+
+/* Nút 🔍 cho câu nằm trong link */
+.vl-pt-search { position: fixed; pointer-events: auto; cursor: pointer; z-index: 1;
+  border: 1px solid #8590a2; background: #fff; color: #172b4d; border-radius: 50%;
+  width: 24px; height: 24px; padding: 0; font-size: 13px; line-height: 22px; text-align: center;
+  box-shadow: 0 2px 8px rgba(9, 30, 66, .25); }
+.vl-pt-search[hidden] { display: none !important; }
+
+/* Popover soi câu */
+.vl-pt-pop { position: fixed; pointer-events: auto; z-index: 2; box-sizing: border-box;
+  width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 520px); overflow: auto;
+  padding: 12px 12px 10px; border-radius: 10px; background: #fff; color: #172b4d;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  box-shadow: 0 8px 28px rgba(9, 30, 66, .32), 0 0 0 1px rgba(9, 30, 66, .12); }
+.vl-pt-pop[hidden] { display: none !important; }
+.vl-pt-pop-en { font-size: 14px; font-weight: 600; color: #172b4d; }
+.vl-pt-pop-row { margin: 6px 0; }
+.vl-pt-pop-vi { color: #44546f; }
+.vl-pt-pop-label { font-weight: 600; color: #172b4d; margin-right: 4px; }
+.vl-pt-pop-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.vl-pt-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #b7c0cc;
+  background: #f7f8f9; border-radius: 999px; padding: 2px 4px 2px 8px; font-size: 12px; }
+.vl-pt-chip-text { cursor: default; }
+.vl-pt-chip-plus { cursor: pointer; border: 0; background: #0c66e4; color: #fff;
+  border-radius: 50%; width: 18px; height: 18px; padding: 0; font: 13px/16px sans-serif; }
+.vl-pt-chip-done { color: #216e4e; font-size: 11px; }
+.vl-pt-pop-grammar { margin: 2px 0 0; padding-left: 18px; }
+.vl-pt-pop-grammar li { margin: 2px 0; }
+.vl-pt-pop-grammar b { color: #172b4d; }
+.vl-pt-pop-nav { display: flex; justify-content: space-between; align-items: center;
+  gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #e4e6ea; }
+.vl-pt-pop-speak { cursor: pointer; border: 1px solid #8590a2; background: #fff; color: #172b4d;
+  border-radius: 6px; padding: 0 6px; margin-left: 6px; font: inherit; line-height: 20px; }
+.vl-pt-pop-speak:hover { background: #f1f2f4; }
+.vl-pt-pop-msg { color: #216e4e; font-size: 12px; margin-top: 4px; }
+.vl-pt-pop-msg.vl-pt-err { color: #ae2e24; }
+.vl-pt-pop-errbtn { cursor: pointer; margin-left: 6px; border: 1px solid #c9372c; background: #fff;
+  color: #ae2e24; border-radius: 6px; padding: 1px 8px; font: inherit; }
+.vl-pt-skel { height: 10px; border-radius: 4px; margin: 6px 0;
+  background: linear-gradient(90deg, #eef1f5 0%, #dfe4ea 50%, #eef1f5 100%); background-size: 200% 100%;
+  animation: vl-pt-skel 1.1s linear infinite; }
+.vl-pt-skel.w70 { width: 70%; }
+.vl-pt-skel.w50 { width: 50%; }
+@keyframes vl-pt-skel { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
 `;
 
   /* ===== Tiện ích lưu trữ / settings ===== */
@@ -211,7 +264,7 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
         startObservers();
         renderToolbar();
         setStatus('Chọn vùng nội dung chính trên trang.');
-        openPicker((el) => beginSession(el, rule, main.mode || 'article'));
+        openPicker((el) => startWithRoot(el));
         return;
       }
       beginSession(forcedRoot || main.root, rule, main.mode || 'article');
@@ -233,6 +286,7 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
     S.quota = 0;
     S.backoffUntil = 0;
     S.hoverBlock = null;
+    S.canRemember = false;
     startObservers();
     renderToolbar();
 
@@ -546,7 +600,8 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
       tr.appendChild(holder);
     }
 
-    // Hook M2: nơi gắn listener click/soi câu cho <vl-tr>/<vl-s>.
+    // M2: gắn click/soi câu cho <vl-tr>/<vl-s> (listener bubble trên chính vl-tr).
+    attachInspector(tr, b, anchor);
     try {
       el.appendChild(tr);
       el.removeAttribute('data-vl-pending');
@@ -573,6 +628,451 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
     b.replaceCount.push(now);
     renderBlock(b);
     return true;
+  }
+
+
+  /* ===== M2: soi câu (click, 🔍, popover) ===== */
+  function hasSelection() {
+    try {
+      const sel = window.getSelection && window.getSelection();
+      return !!(sel && !sel.isCollapsed && String(sel).trim());
+    } catch (e) { return false; }
+  }
+
+  function sentenceBySid(sid) {
+    const rec = S.sentById.get(Number(sid));
+    if (!rec || !rec.block || !rec.block.tr) return null;
+    try { return rec.block.tr.querySelector('vl-s[data-sid="' + Number(sid) + '"]'); } catch (e) { return null; }
+  }
+
+  function sentenceFromEvent(e) {
+    const path = e.composedPath ? e.composedPath() : [];
+    for (const n of path) {
+      if (n && n.nodeType === 1 && n.tagName === 'VL-S') {
+        const sid = Number(n.getAttribute('data-sid'));
+        return sid ? { sid, el: n } : null;
+      }
+    }
+    let t = e.target;
+    try { t = t && t.closest ? t.closest('vl-s') : null; } catch (e2) { t = null; }
+    if (!t) return null;
+    const sid = Number(t.getAttribute('data-sid'));
+    return sid ? { sid, el: t } : null;
+  }
+
+  // Khối link: vl-tr nằm trong <a> hoặc là khối mà >= 80% chữ nằm trong <a>.
+  function attachInspector(tr, b, anchor) {
+    let insideAnchor = false;
+    try { insideAnchor = !!(b.el && b.el.closest && b.el.closest('a')); } catch (e) { insideAnchor = false; }
+    const linkMode = !!anchor || insideAnchor;
+
+    if (linkMode) {
+      // Link vẫn bấm được; chỉ hiện 🔍 khi rê chuột lên câu.
+      tr.addEventListener('mouseover', (e) => {
+        if (!S.on) return;
+        const hit = sentenceFromEvent(e);
+        if (hit) showSearch(hit.el, hit.sid);
+      });
+      tr.addEventListener('mouseout', (e) => {
+        const to = e.relatedTarget;
+        if (to && (to === S.searchBtn || (to.closest && to.closest('.vl-pt-search')))) return;
+        hideSearchSoon();
+      });
+      return;
+    }
+
+    // Chặn trang điều hướng ở mousedown/pointerdown nhưng vẫn cho bôi đen.
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      tr.addEventListener(t, (e) => { e.stopPropagation(); });
+    }
+    tr.addEventListener('click', (e) => {
+      if (!S.on) return;
+      const hit = sentenceFromEvent(e);
+      if (!hit) return;
+      if (hasSelection()) return; // vừa kéo bôi đen -> không mở
+      e.preventDefault();
+      e.stopPropagation();
+      clearSearch();
+      openPopover(hit.sid, hit.el);
+    });
+  }
+
+  function clearSearch() {
+    clearTimeout(S.searchHideTimer);
+    S.searchHideTimer = 0;
+    S.searchSid = 0;
+    if (S.searchBtn) {
+      try { S.searchBtn.remove(); } catch (e) { /* ignore */ }
+      S.searchBtn = null;
+    }
+  }
+
+  function hideSearchSoon() {
+    if (!S.searchBtn) return;
+    clearTimeout(S.searchHideTimer);
+    S.searchHideTimer = setTimeout(() => { S.searchHideTimer = 0; clearSearch(); }, 180);
+  }
+
+  function showSearch(vs, sid) {
+    if (!S.shadow || !vs || !vs.isConnected) return;
+    clearTimeout(S.searchHideTimer);
+    S.searchHideTimer = 0;
+    if (!S.searchBtn) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'vl-pt-search';
+      btn.textContent = '🔍';
+      btn.title = 'Soi câu';
+      btn.addEventListener('mousedown', (e) => e.stopPropagation());
+      btn.addEventListener('mouseenter', () => { clearTimeout(S.searchHideTimer); S.searchHideTimer = 0; });
+      btn.addEventListener('mouseleave', () => hideSearchSoon());
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const id = Number(btn.getAttribute('data-sid')) || 0;
+        const el = sentenceBySid(id);
+        clearSearch();
+        if (id) openPopover(id, el);
+      });
+      S.shadow.appendChild(btn);
+      S.searchBtn = btn;
+    }
+    const btn = S.searchBtn;
+    btn.setAttribute('data-sid', String(sid));
+    btn.hidden = false;
+    btn.style.left = '0px';
+    btn.style.top = '0px';
+    const r = vs.getBoundingClientRect();
+    const w = btn.offsetWidth || 24;
+    const h = btn.offsetHeight || 24;
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 640;
+    let left = r.right + 2;
+    let top = r.top + r.height / 2 - h / 2;
+    left = Math.max(4, Math.min(left, vw - w - 4));
+    top = Math.max(4, Math.min(top, vh - h - 4));
+    btn.style.left = Math.round(left) + 'px';
+    btn.style.top = Math.round(top) + 'px';
+    S.searchSid = sid;
+  }
+
+  function mkEl(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  // Tô sáng cụm từ trong EN/VI bằng text node + <mark> (không dùng innerHTML).
+  function renderHighlight(container, text, phrase) {
+    if (!container) return;
+    text = String(text == null ? '' : text);
+    phrase = String(phrase == null ? '' : phrase);
+    while (container.firstChild) container.removeChild(container.firstChild);
+    if (!phrase) { container.appendChild(document.createTextNode(text)); return; }
+    const lower = text.toLowerCase();
+    const p = phrase.toLowerCase();
+    let i = 0;
+    let found = false;
+    let idx;
+    while ((idx = lower.indexOf(p, i)) !== -1) {
+      found = true;
+      if (idx > i) container.appendChild(document.createTextNode(text.slice(i, idx)));
+      const m = document.createElement('mark');
+      m.className = 'vl-pt-hl';
+      m.textContent = text.slice(idx, idx + phrase.length);
+      container.appendChild(m);
+      i = idx + phrase.length;
+    }
+    if (!found) { container.appendChild(document.createTextNode(text)); return; }
+    if (i < text.length) container.appendChild(document.createTextNode(text.slice(i)));
+  }
+
+  function positionPopover(p) {
+    if (!p || !p.el) return;
+    const r = p.anchor && p.anchor.getBoundingClientRect
+      ? p.anchor.getBoundingClientRect()
+      : { left: 16, top: 16, right: 16, bottom: 16, width: 0, height: 0 };
+    p.el.style.left = '0px';
+    p.el.style.top = '0px';
+    const w = p.el.offsetWidth || 360;
+    const h = p.el.offsetHeight || 200;
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 640;
+    let top = r.bottom + 8;
+    if (top + h > vh - 8) top = r.top - h - 8;
+    if (top < 8) top = 8;
+    let left = r.left;
+    const maxLeft = Math.max(8, vw - w - 8);
+    if (left > maxLeft) left = maxLeft;
+    if (left < 8) left = 8;
+    p.el.style.left = Math.round(left) + 'px';
+    p.el.style.top = Math.round(top) + 'px';
+  }
+
+  function closePopover() {
+    const p = S.popover;
+    if (!p) return;
+    S.popover = null;
+    S.lastSpeak = null;
+    try { if (p.el && p.el.parentNode) p.el.parentNode.removeChild(p.el); } catch (e) { /* ignore */ }
+  }
+
+  function renderedSids() {
+    const out = [];
+    for (const b of S.blocks.values()) {
+      if (b.pending || !b.tr || !b.el || !b.el.isConnected) continue;
+      for (const s of b.sentences) if (s.state === 'done' || s.state === 'fail') out.push(s.sid);
+    }
+    return out;
+  }
+
+  function navPopover(dir) {
+    const p = S.popover;
+    if (!p) return;
+    const ids = renderedSids();
+    const i = ids.indexOf(p.sid);
+    if (i < 0) return;
+    const j = i + dir;
+    if (j < 0 || j >= ids.length) return;
+    const sid = ids[j];
+    openPopover(sid, sentenceBySid(sid));
+  }
+
+  function onPopKey(e) {
+    if (!S.popover) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (isTypingTarget(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    navPopover(e.key === 'ArrowLeft' ? -1 : 1);
+  }
+
+  // Bấm ra ngoài popover (không phải UI của mình) -> đóng
+  function onPopOutside(e) {
+    if (!S.popover) return;
+    const path = e.composedPath ? e.composedPath() : [];
+    if (S.host && path.includes(S.host)) return;
+    closePopover();
+  }
+
+  // Cuộn trang: popover bám theo câu; câu trôi khỏi màn hình thì đóng
+  let popScrollRaf = 0;
+  function onPopScroll() {
+    if (!S.popover || popScrollRaf) return;
+    popScrollRaf = requestAnimationFrame(() => {
+      popScrollRaf = 0;
+      const p = S.popover;
+      if (!p) return;
+      const a = p.anchor;
+      if (!a || !a.isConnected) { closePopover(); return; }
+      const r = a.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > (window.innerHeight || 640)) { closePopover(); return; }
+      positionPopover(p);
+    });
+  }
+
+  async function speakRec(rec) {
+    if (!rec) return;
+    const same = S.lastSpeak && S.lastSpeak.sid === rec.sid;
+    const slow = !!(same && S.lastSpeak.count >= 1);
+    S.lastSpeak = { sid: rec.sid, count: same ? S.lastSpeak.count + 1 : 1 };
+    await sendMsg({ type: 'speakSentence', en: rec.en, slow });
+  }
+
+  function openPopover(sid, anchorEl) {
+    const rec = S.sentById.get(Number(sid));
+    if (!rec || !S.shadow) return;
+    closePopover();
+    clearSearch();
+
+    const p = { sid: rec.sid, el: null, anchor: anchorEl || sentenceBySid(rec.sid), panel: null, rec };
+    const pop = mkEl('div', 'vl-pt-pop');
+    pop.setAttribute('role', 'dialog');
+
+    // EN + 🔊
+    const enRow = mkEl('div', 'vl-pt-pop-row');
+    const enSpan = mkEl('span', 'vl-pt-pop-en');
+    enSpan.setAttribute('data-role', 'en');
+    enSpan.textContent = rec.en;
+    const speak = mkEl('button', 'vl-pt-pop-speak', '🔊');
+    speak.type = 'button';
+    speak.title = 'Đọc câu (bấm lần hai để đọc chậm)';
+    speak.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      speakRec(rec);
+    });
+    enRow.append(enSpan, speak);
+    pop.appendChild(enRow);
+
+    // VI
+    const viRow = mkEl('div', 'vl-pt-pop-row vl-pt-pop-vi');
+    viRow.setAttribute('data-role', 'vi');
+    viRow.textContent = rec.vi || 'Chưa có bản dịch.';
+    pop.appendChild(viRow);
+
+    // Khu phân tích (chip, cấu trúc, ngữ pháp)
+    const panel = mkEl('div', 'vl-pt-pop-panel');
+    pop.appendChild(panel);
+    p.panel = panel;
+
+    // Điều hướng ← →
+    const nav = mkEl('div', 'vl-pt-pop-nav');
+    const prev = mkEl('button', 'vl-pt-btn', '←');
+    prev.type = 'button';
+    const next = mkEl('button', 'vl-pt-btn', '→');
+    next.type = 'button';
+    const ids = renderedSids();
+    const idx = ids.indexOf(rec.sid);
+    prev.disabled = !(idx > 0);
+    next.disabled = !(idx >= 0 && idx < ids.length - 1);
+    prev.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); navPopover(-1); });
+    next.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); navPopover(1); });
+    const pos = mkEl('span', 'vl-pt-count', (idx >= 0 ? (idx + 1) : '?') + '/' + ids.length);
+    nav.append(prev, pos, next);
+    pop.appendChild(nav);
+
+    p.el = pop;
+    S.popover = p;
+    S.shadow.appendChild(pop);
+    positionPopover(p);
+
+    renderAnalysisFor(p, rec);
+  }
+
+  function panelClear(p) {
+    if (!p || !p.panel) return;
+    while (p.panel.firstChild) p.panel.removeChild(p.panel.firstChild);
+  }
+
+  function renderSkeleton(p) {
+    if (!p || !p.panel) return;
+    panelClear(p);
+    p.panel.appendChild(mkEl('div', 'vl-pt-skel'));
+    p.panel.appendChild(mkEl('div', 'vl-pt-skel w70'));
+    p.panel.appendChild(mkEl('div', 'vl-pt-skel w50'));
+    positionPopover(p);
+  }
+
+  function renderAnalysis(p, rec, data) {
+    if (!p || !p.panel) return;
+    panelClear(p);
+    const pairs = (Array.isArray(data.pairs) ? data.pairs : [])
+      .filter((x) => x && x.en && x.vi).slice(0, 8);
+    if (pairs.length) {
+      const chips = mkEl('div', 'vl-pt-pop-chips');
+      const enSpan = p.el.querySelector('[data-role="en"]');
+      const viSpan = p.el.querySelector('[data-role="vi"]');
+      for (const pair of pairs) {
+        const chip = mkEl('span', 'vl-pt-chip');
+        const txt = mkEl('span', 'vl-pt-chip-text', pair.en + ' → ' + pair.vi);
+        const plus = mkEl('button', 'vl-pt-chip-plus', '+');
+        plus.type = 'button';
+        plus.title = 'Lưu cặp từ';
+        chip.addEventListener('mouseenter', () => {
+          renderHighlight(enSpan, rec.en, pair.en);
+          renderHighlight(viSpan, rec.vi || 'Chưa có bản dịch.', pair.vi);
+        });
+        chip.addEventListener('mouseleave', () => {
+          renderHighlight(enSpan, rec.en, '');
+          renderHighlight(viSpan, rec.vi || 'Chưa có bản dịch.', '');
+        });
+        plus.addEventListener('click', async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (plus.disabled) return;
+          plus.disabled = true;
+          const r = await sendMsg({ type: 'addWord', en: pair.en, vi: pair.vi });
+          const done = mkEl('span', 'vl-pt-chip-done');
+          if (r && r.ok) {
+            done.textContent = r.status === 'updated' ? 'Đã cập nhật' : 'Đã lưu';
+          } else {
+            done.className = 'vl-pt-chip-done vl-pt-err';
+            done.textContent = (r && r.error) || 'Lỗi';
+            plus.disabled = false;
+          }
+          chip.appendChild(done);
+        });
+        chip.append(txt, plus);
+        chips.appendChild(chip);
+      }
+      p.panel.appendChild(chips);
+    }
+
+    if (data.structure) {
+      const row = mkEl('div', 'vl-pt-pop-row');
+      row.appendChild(mkEl('span', 'vl-pt-pop-label', 'Cấu trúc:'));
+      row.appendChild(document.createTextNode(data.structure));
+      p.panel.appendChild(row);
+    }
+
+    const grammar = (Array.isArray(data.grammar) ? data.grammar : [])
+      .filter((g) => g && (g.name || g.explain)).slice(0, 3);
+    if (grammar.length) {
+      const ul = mkEl('ul', 'vl-pt-pop-grammar');
+      for (const g of grammar) {
+        const li = document.createElement('li');
+        if (g.name) li.appendChild(mkEl('b', '', g.name));
+        if (g.name && g.explain) li.appendChild(document.createTextNode(': '));
+        if (g.explain) li.appendChild(document.createTextNode(g.explain));
+        ul.appendChild(li);
+      }
+      p.panel.appendChild(ul);
+    }
+
+    if (!pairs.length && !data.structure && !grammar.length) {
+      p.panel.appendChild(mkEl('div', 'vl-pt-pop-msg', 'Không có gợi ý cho câu này.'));
+    }
+    positionPopover(p);
+  }
+
+  function renderError(p, rec, message) {
+    if (!p || !p.panel) return;
+    panelClear(p);
+    const row = mkEl('div', 'vl-pt-pop-msg vl-pt-err', message || 'Không phân tích được câu.');
+    const retry = mkEl('button', 'vl-pt-pop-errbtn', 'Thử lại');
+    retry.type = 'button';
+    retry.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      S.analyze.delete(rec.sid);
+      renderAnalysisFor(p, rec);
+    });
+    row.appendChild(retry);
+    p.panel.appendChild(row);
+    positionPopover(p);
+  }
+
+  function renderAnalysisFor(p, rec) {
+    if (!p || !rec) return;
+    const cached = S.analyze.get(rec.sid);
+    if (cached && cached.state === 'done') { renderAnalysis(p, rec, cached.data); return; }
+    if (cached && cached.state === 'error') { renderError(p, rec, cached.error); return; }
+    renderSkeleton(p);
+    if (cached && cached.state === 'loading') return;
+
+    const entry = { state: 'loading' };
+    S.analyze.set(rec.sid, entry);
+    const myGen = S.gen;
+    sendMsg({ type: 'aiAnalyzeSentence', en: rec.en, vi: rec.vi || '' }).then((r) => {
+      if (myGen !== S.gen) return;
+      if (r && r.ok) {
+        entry.state = 'done';
+        entry.data = {
+          pairs: Array.isArray(r.pairs) ? r.pairs : [],
+          structure: typeof r.structure === 'string' ? r.structure : '',
+          grammar: Array.isArray(r.grammar) ? r.grammar : []
+        };
+      } else {
+        entry.state = 'error';
+        entry.error = (r && r.error) || 'Không phân tích được câu.';
+      }
+      if (S.popover && S.popover.sid === rec.sid) {
+        if (entry.state === 'done') renderAnalysis(S.popover, rec, entry.data);
+        else renderError(S.popover, rec, entry.error);
+      }
+    });
   }
 
 
@@ -839,6 +1339,8 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
       const btnPause = mk('Dừng');
       const btnRemove = mk('Gỡ', 'vl-pt-danger');
       const btnPick = mk('Chọn vùng khác');
+      const btnRemember = mk('Nhớ cho trang này');
+      btnRemember.hidden = true;
       const counter = document.createElement('span');
       counter.className = 'vl-pt-count';
       const msg = document.createElement('div');
@@ -854,11 +1356,12 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
       });
       btnRemove.addEventListener('click', () => remove());
       btnPick.addEventListener('click', () => chooseOther());
+      btnRemember.addEventListener('click', () => rememberPage());
       btnSettings.addEventListener('click', () => { sendMsg({ type: 'openOptions', page: 'ai' }); });
 
-      bar.append(btnA, btnB, btnPause, btnRemove, btnPick, counter, msg, btnSettings);
+      bar.append(btnA, btnB, btnPause, btnRemove, btnPick, btnRemember, counter, msg, btnSettings);
       S.shadow.appendChild(bar);
-      S.bar = { bar, btnA, btnB, btnPause, btnRemove, btnPick, counter, msg, btnSettings };
+      S.bar = { bar, btnA, btnB, btnPause, btnRemove, btnPick, btnRemember, counter, msg, btnSettings };
     }
     updateToolbar();
   }
@@ -871,6 +1374,7 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
       t.btnA.dataset.on = S.mode === 'a' ? '1' : '0';
       t.btnB.dataset.on = S.mode === 'b' ? '1' : '0';
       t.btnPause.textContent = (S.paused || S.stopped) ? 'Tiếp' : 'Dừng';
+      t.btnRemember.hidden = !S.canRemember;
       let done = 0;
       for (const b of S.blocks.values()) if (!b.pending && b.tr) done++;
       t.counter.textContent = done + '/' + S.blocks.size + ' khối';
@@ -967,7 +1471,8 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
     if (!S.on) return;
     // Mỗi lần Esc chỉ làm một bước.
     if (S.picker) { S.picker.cancel(); return; }
-    // M2: đóng popover soi câu ở đây trước khi dừng hàng đợi.
+    // M2: đóng popover soi câu trước khi dừng hàng đợi.
+    if (S.popover) { closePopover(); return; }
     if (!S.paused && !S.stopped) {
       S.paused = true;
       updateToolbar();
@@ -1006,6 +1511,10 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
     document.addEventListener('keyup', onShiftUp, true);
     document.addEventListener('mouseover', onHover, true);
     document.addEventListener('mouseout', onHoverOut, true);
+    document.addEventListener('keydown', onPopKey, true);
+    document.addEventListener('pointerdown', onPopOutside, true);
+    window.addEventListener('scroll', onPopScroll, true);
+    window.addEventListener('resize', onPopScroll);
     document.addEventListener(ESC_EVT, onEsc);
     try { chrome.storage.onChanged.addListener(onStorage); } catch (e) { /* ignore */ }
   }
@@ -1017,6 +1526,10 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
     document.removeEventListener('keyup', onShiftUp, true);
     document.removeEventListener('mouseover', onHover, true);
     document.removeEventListener('mouseout', onHoverOut, true);
+    document.removeEventListener('keydown', onPopKey, true);
+    document.removeEventListener('pointerdown', onPopOutside, true);
+    window.removeEventListener('scroll', onPopScroll, true);
+    window.removeEventListener('resize', onPopScroll);
     document.removeEventListener(ESC_EVT, onEsc);
     try { chrome.storage.onChanged.removeListener(onStorage); } catch (e) { /* ignore */ }
   }
@@ -1117,6 +1630,48 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
     renderToolbar();
     setStatus('');
     beginSession(el, rule, modeType);
+    S.canRemember = true;
+    updateToolbar();
+  }
+
+  // Lưu container người dùng chọn thành rule "nhớ cho trang này".
+  async function rememberPage() {
+    if (!S.root) return;
+    let selector = null;
+    try {
+      if (window.VLPT && typeof VLPT.stableSelector === 'function') selector = VLPT.stableSelector(S.root);
+    } catch (e) { selector = null; }
+    if (!selector) {
+      setStatus('Trang này không có cấu trúc ổn định để nhớ.');
+      return;
+    }
+    const host = location.host;
+    const rule = {
+      id: 'user-' + host,
+      match: { host },
+      root: selector,
+      blocks: null,
+      dynamic: true,
+      source: 'user'
+    };
+    const rules = await readPageRules();
+    const next = rules.filter((r) => !(r && (r.id === rule.id ||
+      (r.source === 'user' && r.match && matchHost(r.match.host, host)))));
+    next.push(rule);
+    try {
+      chrome.storage.local.set({ pageRules: next });
+      setStatus('Đã nhớ vùng nội dung cho trang này.');
+    } catch (e) {
+      setStatus('Không lưu được. Thử lại sau.');
+    }
+  }
+
+  // So host trong rule với host hiện tại (chuỗi hoặc mảng), không phân biệt hoa thường.
+  function matchHost(h, host) {
+    if (h == null) return false;
+    const list = Array.isArray(h) ? h : [h];
+    const cur = String(host || '').toLowerCase();
+    return list.some((x) => String(x || '').toLowerCase() === cur);
   }
 
   function chooseOther() {
@@ -1181,6 +1736,11 @@ vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }
     S.nextBlockId = 1;
     S.nextSid = 1;
     S.hoverBlock = null;
+    closePopover();
+    clearSearch();
+    S.analyze.clear();
+    S.lastSpeak = null;
+    S.canRemember = false;
     unadopt();
     updateToolbar();
   }
