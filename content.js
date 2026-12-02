@@ -1707,6 +1707,9 @@
     for (const key of ['canvas', 'toolbar', 'list']) {
       if (state.el[key]) { state.el[key].remove(); state.el[key] = null; }
     }
+    // Ảnh dịch (canvas) được lưu ở state.canvas chứ không phải state.el.canvas
+    if (state.canvas) { state.canvas.remove(); state.canvas = null; state.ctx = null; }
+    state.img = null;
   }
 
   /** Lớp phủ chọn vùng: kéo chuột vẽ khung, Esc / chuột phải huỷ */

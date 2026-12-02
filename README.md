@@ -117,7 +117,6 @@ Không chụp được ở trang nội bộ của trình duyệt (`chrome://…`
 Dịch riêng phần nội dung chính (bài báo, post + comment), bỏ qua menu, sidebar, footer, quảng cáo. Cách bật:
 
 - Chuột phải trên trang → **Dịch nội dung chính trang này (AI)**, hoặc
-- Bấm icon extension → nút **Dịch trang** trong popup, hoặc
 - Gán phím riêng cho lệnh **Dịch nội dung chính của trang (AI)** tại `chrome://extensions/shortcuts` (extension không đặt phím sẵn) rồi nhấn phím đó.
 
 Bản dịch hiện dần theo phần đang cuộn tới. Thanh công cụ góc dưới phải cho:
