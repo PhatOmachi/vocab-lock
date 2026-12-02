@@ -573,6 +573,75 @@ var VLPT = (() => {
     return isUnique(sel, doc) ? sel : null;
   }
 
+  // ---- incremental parsers for streamed model output ----
+
+  const ROW_RE =
+    /\{\s*(?:"id"\s*:\s*"?(\d+)"?\s*,\s*"vi"\s*:\s*"((?:[^"\\]|\\.)*)"|"vi"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"id"\s*:\s*"?(\d+)"?)\s*\}/g;
+
+  function decodeJsonString(raw) {
+    try {
+      return JSON.parse('"' + raw + '"');
+    } catch (e) {
+      return raw;
+    }
+  }
+
+  /**
+   * Tìm các object {"id":N,"vi":"..."} đã hoàn chỉnh trong text, bắt đầu từ startAt.
+   * Trả về { rows: [{id, vi}], next } với next là index ngay sau object cuối cùng.
+   */
+  function extractRows(text, startAt) {
+    const s = String(text == null ? '' : text);
+    const from = startAt || 0;
+    const re = new RegExp(ROW_RE.source, 'g');
+    re.lastIndex = from;
+    const rows = [];
+    let next = from;
+    let m;
+    while ((m = re.exec(s))) {
+      const id = Number(m[1] != null ? m[1] : m[4]);
+      const vi = decodeJsonString(m[2] != null ? m[2] : m[3]);
+      next = re.lastIndex;
+      if (typeof vi === 'string' && vi.trim()) rows.push({ id, vi });
+    }
+    return { rows, next };
+  }
+
+  /**
+   * Lấy giá trị string (có thể chưa đóng) của lần xuất hiện đầu tiên "key":"..." trong text.
+   * Trả về '' nếu chưa thấy key. Bỏ escape đuôi dở dang (\ hoặc \uXXX).
+   */
+  function partialString(text, key) {
+    const s = String(text == null ? '' : text);
+    const k = String(key == null ? '' : key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const open = new RegExp('"' + k + '"\\s*:\\s*"');
+    const found = open.exec(s);
+    if (!found) return '';
+    let i = found.index + found[0].length;
+    let raw = '';
+    while (i < s.length) {
+      const ch = s[i];
+      if (ch === '"') break;
+      if (ch === '\\') {
+        if (i + 1 >= s.length) break;
+        const esc = s[i + 1];
+        if (esc === 'u') {
+          const hex = s.slice(i + 2, i + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
+          raw += '\\u' + hex;
+          i += 6;
+          continue;
+        }
+        raw += '\\' + esc;
+        i += 2;
+        continue;
+      }
+      raw += ch;
+      i += 1;
+    }
+    return decodeJsonString(raw);
+  }
+
   return {
     matchRule,
     detectMain,
@@ -582,6 +651,8 @@ var VLPT = (() => {
     splitSentences,
     chunk,
     parseBatch,
+    extractRows,
+    partialString,
     hashText,
     stableSelector,
     SKIP_DEFAULT,
