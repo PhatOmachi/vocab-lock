@@ -34,7 +34,9 @@
     nextSid: 1,
 
     queue: [],          // sid đang chờ dịch
-    inFlight: 0,        // số lô đang bay (tối đa 2)
+    inFlight: 0,        // số lô đang bay (tối đa 4)
+    firstBatch: true,   // lô đầu tiên của phiên: lô nhỏ để hiện sớm
+    streams: new Set(), // port 'vl-ai-stream' đang mở
     paused: false,
     stopped: false,
     backoffUntil: 0,
@@ -281,6 +283,8 @@ mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
     S.rule = rule || null;
     S.modeType = modeType === 'thread' ? 'thread' : 'article';
     S.gen++;
+    S.firstBatch = true;
+    disconnectStreams();
     S.paused = false;
     S.stopped = false;
     S.quota = 0;
@@ -355,27 +359,119 @@ mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
 
   function pump() {
     if (!canTranslate()) return;
-    while (S.inFlight < 2 && S.queue.length) {
+    while (S.inFlight < 4 && S.queue.length) {
+      // Lô đầu phiên nhỏ (4 câu / 600 ký tự) để câu đầu hiện sớm; sau đó 8 câu / 1500.
+      const maxItems = S.firstBatch ? 4 : 8;
+      const maxChars = S.firstBatch ? 600 : 1500;
       const items = [];
       let chars = 0;
-      while (S.queue.length && items.length < 15) {
+      while (S.queue.length && items.length < maxItems) {
         const sid = S.queue.shift();
         const s = S.sentById.get(sid);
         if (!s || s.state !== 'queued' || !s.en) continue;
-        if (items.length && chars + s.en.length > 2500) { S.queue.unshift(sid); break; }
+        if (items.length && chars + s.en.length > maxChars) { S.queue.unshift(sid); break; }
         s.state = 'flight';
         items.push({ id: s.sid, en: s.en });
         chars += s.en.length;
       }
       if (!items.length) break;
+      S.firstBatch = false;
       runBatch(items);
+    }
+  }
+
+  function disconnectStreams() {
+    const list = Array.from(S.streams);
+    S.streams.clear();
+    for (const p of list) { try { p.disconnect(); } catch (e) { /* ignore */ } }
+  }
+
+  // Gửi lô qua port 'vl-ai-stream'; part đến trước được áp ngay.
+  // Port đóng trước 'done' (SW restart, lỗi, bản cũ) -> gọi lại sendMsg đúng 1 lần.
+  function streamBatch(req, onPart) {
+    return new Promise((resolve) => {
+      const myGen = S.gen;
+      let port = null;
+      let settled = false;
+      let gotDone = false;
+      const settle = (result) => {
+        if (settled) return;
+        settled = true;
+        if (port) {
+          S.streams.delete(port);
+          try { port.disconnect(); } catch (e) { /* ignore */ }
+        }
+        resolve(result);
+      };
+      const fallback = () => {
+        if (settled) return;
+        settled = true;
+        S.streams.delete(port);
+        sendMsg(req).then(resolve);
+      };
+      try {
+        port = chrome.runtime.connect({ name: 'vl-ai-stream' });
+      } catch (e) {
+        sendMsg(req).then(resolve);
+        return;
+      }
+      S.streams.add(port);
+      port.onMessage.addListener((m) => {
+        if (!m) return;
+        if (m.kind === 'part') {
+          try { onPart(m.t); } catch (e) { /* bỏ qua part lỗi */ }
+          return;
+        }
+        if (m.kind === 'done') {
+          gotDone = true;
+          settle(m.result);
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        S.streams.delete(port);
+        if (gotDone || settled) return;
+        // Phiên đã đổi (teardown/reset) -> đây là huỷ chủ động, không gọi lại.
+        if (myGen !== S.gen || !S.on) { settled = true; resolve({ ok: false, code: 'aborted' }); return; }
+        fallback();
+      });
+      try { port.postMessage(req); } catch (e) { fallback(); }
+    });
+  }
+
+  // Vẽ lại các khối có câu vừa đổi trạng thái (dùng chung renderBlock).
+  function renderBlocks(blocks) {
+    for (const b of blocks) {
+      if (!b || !b.el || !b.el.isConnected) continue;
+      if (!b.sentences.some((s) => s.state === 'done' || s.state === 'fail')) continue;
+      renderBlock(b);
     }
   }
 
   function runBatch(items) {
     const runGen = S.gen;
     S.inFlight++;
-    sendMsg({ type: 'aiTranslateBatch', gen: runGen, items, title: document.title }).then((r) => {
+    const req = { type: 'aiTranslateBatch', gen: runGen, items, title: document.title };
+    const byId = new Set(items.map((x) => Number(x.id)));
+    const onPart = (rows) => {
+      if (runGen !== S.gen || !S.on) return;
+      if (!Array.isArray(rows)) return;
+      const touched = new Set();
+      for (const o of rows) {
+        const sid = Number(o && o.id);
+        const vi = typeof (o && o.vi) === 'string' ? o.vi : '';
+        if (!vi || !byId.has(sid)) continue;
+        const s = S.sentById.get(sid);
+        if (!s || s.state !== 'flight') continue;
+        s.vi = vi;
+        s.state = 'done';
+        if (s.block) touched.add(s.block);
+      }
+      if (touched.size) {
+        renderBlocks(touched);
+        updateToolbar();
+      }
+    };
+    streamBatch(req, onPart).then((r) => {
       // Lô của phiên cũ: teardownRender đã đặt inFlight = 0, không trừ vào bộ đếm phiên mới
       if (runGen !== S.gen || !S.on) return;
       S.inFlight = Math.max(0, S.inFlight - 1);
@@ -386,21 +482,38 @@ mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
 
   function handleResult(items, r) {
     const ids = items.map((x) => x.id);
+    const touched = new Set();
+    for (const sid of ids) {
+      const s = S.sentById.get(sid);
+      if (s && s.block) touched.add(s.block);
+    }
     if (r && r.ok) {
       S.quota = 0;
       const got = new Set();
+      // Câu đã hiện từ part vẫn là kết quả hợp lệ: coi như đã nhận, không thử lại.
+      for (const sid of ids) {
+        const s = S.sentById.get(sid);
+        if (s && s.state === 'done' && s.vi) got.add(sid);
+      }
       const list = Array.isArray(r.t) ? r.t : [];
       for (const o of list) {
         const sid = Number(o && o.id);
         const vi = typeof (o && o.vi) === 'string' ? o.vi : '';
         const s = S.sentById.get(sid);
-        if (s && vi && s.state === 'flight') {
+        if (s && vi && (s.state === 'flight' || s.state === 'done')) {
+          // Kết quả cuối là chuẩn: cập nhật cả câu đã hiện từ part (idempotent).
           s.vi = vi;
           s.state = 'done';
           got.add(sid);
         }
       }
-      const missing = new Set(Array.isArray(r.missing) ? r.missing.map(Number) : []);
+      const missing = new Set();
+      if (Array.isArray(r.missing)) {
+        for (const x of r.missing) {
+          const sid = Number(x);
+          if (!got.has(sid)) missing.add(sid);
+        }
+      }
       for (const sid of ids) if (!got.has(sid)) missing.add(sid);
       for (const sid of missing) retrySentence(sid);
       if (missing.size) setStatus('Một số câu chưa dịch được, đang thử lại…');
@@ -423,6 +536,7 @@ mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
         setStatus('Lỗi khi gọi AI, đang thử lại…');
       }
     }
+    renderBlocks(touched);
     renderReady();
     updateToolbar();
   }
@@ -430,6 +544,8 @@ mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
   function retrySentence(sid) {
     const s = S.sentById.get(sid);
     if (!s) return;
+    // Câu đã có bản dịch (từ part) thì không thử lại / không đánh dấu lỗi.
+    if (s.state === 'done' && s.vi) return;
     s.retry = (s.retry || 0) + 1;
     if (s.retry <= 1 && s.state !== 'done') {
       s.state = 'queued';
@@ -609,7 +725,8 @@ mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
     } catch (e) { return; }
 
     b.tr = tr;
-    b.pending = false;
+    // Vẽ dần theo part: khối chỉ hết "pending" khi mọi câu đã xong/lỗi (tiến độ toolbar, renderReady).
+    b.pending = !b.sentences.every((s) => s.state === 'done' || s.state === 'fail');
     adopt(el.getRootNode ? el.getRootNode() : document);
     updateToolbar();
   }
@@ -1710,6 +1827,8 @@ mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }
   // Gỡ toàn bộ dấu vết trên trang nhưng giữ host + listener (dùng cho "Chọn vùng khác").
   function teardownRender() {
     S.gen++; // bỏ mọi kết quả lô đang bay
+    S.firstBatch = true;
+    disconnectStreams();
     S.inFlight = 0;
     S.queue = [];
     S.paused = false;

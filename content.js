@@ -306,6 +306,57 @@
     }
   }
 
+  /**
+   * Gọi AI qua cổng stream 'vl-ai-stream' → Promise<result>.
+   * - onPart(m) được gọi với từng phần đã xong (m.kind === 'part').
+   * - Cổng đứt trước khi có 'done' → fallback sendMessage(req) đúng một lần.
+   * - Trả về Promise có thêm .cancel() để ngắt cổng khi đóng bong bóng / dịch mới.
+   */
+  function streamAi(req, onPart) {
+    let port = null, finished = false, done = false, resolveFn = null;
+    const p = new Promise((resolve) => {
+      resolveFn = resolve;
+      const fallback = async () => {
+        if (finished) return;
+        finished = true;
+        resolve(await send(req));
+      };
+      try {
+        port = chrome.runtime.connect({ name: 'vl-ai-stream' });
+      } catch (e) {
+        return fallback();
+      }
+      port.onMessage.addListener((m) => {
+        if (finished || !m) return;
+        if (m.kind === 'part') {
+          if (typeof onPart === 'function') {
+            try { onPart(m); } catch (e) { /* lỗi vẽ không chặn stream */ }
+          }
+          return;
+        }
+        if (m.kind === 'done') {
+          finished = true;
+          done = true;
+          resolve(m.result);
+          try { port.disconnect(); } catch (e) { /* cổng đã đóng */ }
+        }
+      });
+      port.onDisconnect.addListener(fallback);
+      try {
+        port.postMessage(req);
+      } catch (e) {
+        fallback();
+      }
+    });
+    p.cancel = () => {
+      if (done) return;
+      finished = true;
+      try { port && port.disconnect(); } catch (e) { /* bỏ qua */ }
+      if (resolveFn) resolveFn(null); // để await thoát, caller tự kiểm tra tr !== state
+    };
+    return p;
+  }
+
   const speak = VL.makeSpeaker(send);
 
   /** Dòng phát âm: [loa] /phiên âm/ · đọc: … */
@@ -1265,8 +1316,31 @@
   }
 
   function closeTranslate() {
-    if (tr && tr.el.card) tr.el.card.remove();
+    if (tr) {
+      if (tr.placeTimer) { clearTimeout(tr.placeTimer); tr.placeTimer = null; }
+      if (typeof tr.stream?.cancel === 'function') { try { tr.stream.cancel(); } catch (e) { /* bỏ qua */ } }
+      if (tr.el.card) tr.el.card.remove();
+    }
     tr = null;
+  }
+
+  /** Đặt lại bong bóng nhưng tối đa mỗi 150 ms để tránh rung khi text chảy dần. */
+  function requestPlace(state) {
+    if (!state || tr !== state) return;
+    const now = Date.now();
+    const wait = 150 - (now - (state.lastPlace || 0));
+    if (wait <= 0) {
+      if (state.placeTimer) { clearTimeout(state.placeTimer); state.placeTimer = null; }
+      state.lastPlace = now;
+      placeBubble(state.el.card, state.rect);
+    } else if (!state.placeTimer) {
+      state.placeTimer = setTimeout(() => {
+        state.placeTimer = null;
+        if (tr !== state) return;
+        state.lastPlace = Date.now();
+        placeBubble(state.el.card, state.rect);
+      }, wait);
+    }
   }
 
   function placeBubble(card, rect) {
@@ -1483,6 +1557,24 @@
     placeBubble(state.el.card, state.rect);
   }
 
+  /** Vẽ bản dịch chảy dần (field 'translation' hoặc 'vi') + chỉ báo còn đang tải chi tiết. */
+  function renderTranslatePartial(state, m) {
+    if (tr !== state || !m) return;
+    const text = String(m.text || '');
+    if (!text) return;
+    const { body } = state.el;
+    if (!state.partial || !state.partial.line.isConnected) {
+      body.textContent = '';
+      const line = h('div', { class: 'tbig' });
+      const note = h('div', { class: 'imsg ai' });
+      setMsg(note, 'ai', 'Đang tải chi tiết…', { loading: true });
+      body.append(line, note);
+      state.partial = { line, note };
+    }
+    state.partial.line.textContent = text;
+    requestPlace(state);
+  }
+
   function renderTranslateSentence(state, r) {
     const { body, foot } = state.el;
     body.textContent = '';
@@ -1580,7 +1672,10 @@
     setMsg(msg, 'ai', `${aiName()} đang dịch…`, { loading: true });
     placeBubble(card, rect);
 
-    const r = await send({ type: 'aiTranslate', text: clean, context });
+    state.stream = streamAi({ type: 'aiTranslate', text: clean, context }, (m) => {
+      if (m.field === 'translation' || m.field === 'vi') renderTranslatePartial(state, m);
+    });
+    const r = await state.stream;
     if (tr !== state) return;
     if (!r || !r.ok) return renderTranslateError(state, r);
     if (r.mode === 'sentence') renderTranslateSentence(state, r);

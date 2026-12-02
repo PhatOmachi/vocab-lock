@@ -65,6 +65,7 @@ Có mô hình AI thì bật thêm:
 - **Điền vào chỗ trống:** tạo câu mới mỗi lần hỏi.
 
 Mẹo: nên chọn model nhỏ, nhanh (bản flash / mini / haiku…) vì việc này đơn giản. Model “suy nghĩ” (reasoning) vẫn chạy được nhưng chậm hơn — bật **Tắt suy nghĩ để trả lời nhanh hơn** để yêu cầu model bỏ qua bước suy nghĩ (nhà cung cấp không hỗ trợ thì tự bỏ qua).
+Tốc độ: bản dịch hiện **dần theo từng chữ** khi model đang viết (dịch bôi đen hiện câu dịch trước, phần chi tiết điền sau; dịch trang hiện từng câu ngay khi xong, lô đầu nhỏ để đoạn đầu trang hiện sớm). Nhà cung cấp không hỗ trợ stream thì tự quay về cách cũ. Muốn xem mỗi lần gọi AI mất bao lâu: mở DevTools của service worker (chrome://extensions → Vocab Lock → *service worker*), xem các dòng `[VL ai]` (`ms` = tổng thời gian, `ttftMs` = thời gian tới chữ đầu tiên).
 Ollama: cần đặt biến môi trường `OLLAMA_ORIGINS=chrome-extension://*` rồi khởi động lại Ollama thì extension mới gọi được.
 
 **Deepgram** — tạo key tại https://console.deepgram.com
