@@ -1559,7 +1559,7 @@ const handlers = {
     await updateWord(m.wordId, (w) => { w.wrong = (w.wrong || 0) + 1; w.streak = 0; });
     const { pendingQuiz } = await chrome.storage.local.get('pendingQuiz');
     if (pendingQuiz && pendingQuiz.wordId === m.wordId) {
-      await chrome.storage.local.set({ pendingQuiz: { ...pendingQuiz, attempts: (pendingQuiz.attempts || 0) + 1 } });
+      await chrome.storage.local.set({ pendingQuiz: { ...pendingQuiz, attempts: m.reveal ? Math.max((pendingQuiz.attempts || 0) + 1, 3) : (pendingQuiz.attempts || 0) + 1 } });
     }
     return { ok: true };
   },

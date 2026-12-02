@@ -126,6 +126,8 @@
 .hint code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--neutral);color:var(--text);padding:2px 6px;border-radius:3px;
   font-size:13px;letter-spacing:1px;display:inline-block;margin:2px 0}
 .hint b{color:var(--text)}
+.hint .forgot-tip{margin-top:4px}
+.hint .forgot-tip:first-child{margin-top:0}
 .smsg{display:flex;gap:12px;padding:16px;border-radius:3px;background:var(--info-bg);margin-bottom:16px;text-align:left}
 .smsg .ic{color:var(--info-icon)}
 .smsg.success{background:var(--success-bg)}.smsg.success .ic{color:var(--success-icon)}
@@ -752,6 +754,7 @@
       el.append(many ? `Gợi ý (gõ 1 trong ${targets.length} nghĩa): ` : 'Gợi ý: ');
       targets.forEach((t) => el.append(h('code', {}, VL.mask(t)), ' '));
     }
+    if (n < 3) el.append(h('div', { class: 'forgot-tip' }, 'Quên rồi? Gõ ', h('code', {}, '.'), ' rồi Enter để xem đáp án.'));
   }
 
   function shake() {
@@ -771,6 +774,7 @@
     if (!lock || lock.phase !== 'ask' || lock.busy || !lock.el.input) return;
     const val = lock.el.input.value;
     if (!val.trim()) return focusLock();
+    if (val.trim() === '.') return revealAnswer();
     const w = lock.word, mode = lock.mode;
     let ok = false;
     if (mode === 'meaning') ok = VL.check(val, w.vi, settings.ignoreAccents);
@@ -800,6 +804,18 @@
     renderHint();
     updateLeft();
     send({ type: 'quizWrong', wordId: lock.wordId });
+  }
+
+  // Gõ "." = quên từ: tính như sai đủ 3 lần để hiện luôn đáp án (vẫn phải gõ lại mới mở khóa)
+  function revealAnswer() {
+    lock.attempts = Math.max(lock.attempts + 1, 3);
+    setMsg(lock.el.msg, 'info', 'Đáp án ở bên dưới — gõ lại để mở khóa nhé.');
+    if (lock.el.tf) lock.el.tf.classList.remove('invalid');
+    lock.el.input.value = '';
+    renderHint();
+    updateLeft();
+    focusLock();
+    send({ type: 'quizWrong', wordId: lock.wordId, reveal: true });
   }
 
   function pickChoice(b, c) {

@@ -29,7 +29,7 @@ Mặc định chạy **miễn phí, không cần tài khoản**. Cấu hình th�
 - Ngẫu nhiên mỗi 10–30 phút (chỉnh được) — **tất cả các tab** bị khóa tới khi trả lời đúng.
 - Video/nhạc đang phát (kể cả YouTube ở tab khác) tạm dừng, trả lời xong **tự phát tiếp**. Tắt được ở Cài đặt chung.
 - Thứ tự hỏi kiểu **xáo bài theo vòng**: mỗi vòng hỏi đủ mọi từ đang học, mỗi từ 1 lần, không hỏi 1 từ 2 lần liền. Từ hay sai thường được hỏi sớm hơn trong vòng.
-- Sai 1 lần → gợi ý chữ cái đầu của **tất cả** các nghĩa đã lưu. Sai 3 lần → hiện đủ các nghĩa, bạn gõ lại 1 trong số đó để mở khóa.
+- Sai 1 lần → gợi ý chữ cái đầu của **tất cả** các nghĩa đã lưu. Sai 3 lần → hiện đủ các nghĩa, bạn gõ lại 1 trong số đó để mở khóa. Quên hẳn thì gõ `.` rồi Enter để hiện đáp án ngay (tính như sai 3 lần).
 - Trả lời đúng → **Tiếp tục** hoặc **Đã thuộc, không hỏi lại**.
 
 ### 5 kiểu câu hỏi (bật/tắt + bấm “Thử” ở Cài đặt chung)
