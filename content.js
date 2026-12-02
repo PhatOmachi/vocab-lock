@@ -124,7 +124,7 @@
 .hint{font-size:12px;line-height:16px;color:var(--text-subtlest);margin-top:6px}
 .hint:empty{display:none}
 .hint code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--neutral);color:var(--text);padding:2px 6px;border-radius:3px;
-  font-size:13px;letter-spacing:1px}
+  font-size:13px;letter-spacing:1px;display:inline-block;margin:2px 0}
 .hint b{color:var(--text)}
 .smsg{display:flex;gap:12px;padding:16px;border-radius:3px;background:var(--info-bg);margin-bottom:16px;text-align:left}
 .smsg .ic{color:var(--info-icon)}
@@ -663,7 +663,7 @@
         card = h('div', { class: 'wordcard' },
           h('div', { class: 'prompt' }, 'Điền từ còn thiếu vào chỗ trống'),
           h('div', { class: 'sentence' }, a, h('span', { class: 'blank', 'aria-label': 'chỗ trống' }), b),
-          h('div', { class: 'meta' }, 'Nghĩa của từ cần điền:', h('b', {}, VL.meanings(w.vi)[0] || w.vi)),
+          h('div', { class: 'meta' }, 'Nghĩa của từ cần điền:', h('b', {}, VL.meanings(w.vi).join(', ') || w.vi)),
           trans);
         label = 'Từ còn thiếu'; placeholder = 'Gõ từ tiếng Anh…'; lang = 'en';
       }
@@ -701,7 +701,7 @@
       const card = h('div', { class: 'wordcard' },
         h('div', { class: 'prompt' }, 'Đọc to từ này'),
         h('div', { class: 'word' }, w.en), pron.row,
-        h('div', { class: 'meta' }, VL.meanings(w.vi)[0] || ''));
+        h('div', { class: 'meta' }, VL.meanings(w.vi).join(', ')));
       const micBig = h('button', { type: 'button', class: 'mic-big', 'aria-label': 'Bấm để nói' }, I('mic', 26));
       const micLabel = h('div', { class: 'mic-label' }, 'Bấm micro rồi đọc to từ ở trên');
       const rc = makeRecorder({
@@ -739,11 +739,19 @@
       if (n >= 2) el.append('Mẹo: bấm nút loa để nghe mẫu, nhấn 2 lần để nghe chậm.');
       return;
     }
-    const target = mode === 'meaning' ? (VL.meanings(w.vi)[0] || w.vi) : mode === 'reverse' ? w.en : lock.pq.cloze.answer;
+    // Chế độ nghĩa: gợi ý TẤT CẢ các nghĩa đã lưu (gõ đúng 1 trong số đó là được), không chỉ nghĩa đầu
+    const targets = mode === 'meaning' ? (VL.meanings(w.vi).length ? VL.meanings(w.vi) : [w.vi])
+      : [mode === 'reverse' ? w.en : lock.pq.cloze.answer];
+    const many = targets.length > 1;
     if (mode === 'cloze' && n >= 1 && lock.el.trans && lock.pq.cloze.vi) lock.el.trans.textContent = `“${lock.pq.cloze.vi}”`;
-    if (n >= 6) el.append('Đáp án là ', h('b', {}, target), ' — gõ lại để mở khóa nhé.');
-    else if (n >= 3) el.append('Gợi ý: ', h('code', {}, VL.mask(target)));
-    else if (n > 0) el.append(`Sai thêm ${3 - n} lần nữa sẽ có gợi ý.`);
+    if (n >= 3) {
+      el.append(many ? 'Các đáp án: ' : 'Đáp án là ');
+      targets.forEach((t, i) => el.append(i ? ', ' : '', h('b', {}, t)));
+      el.append(many ? ' — gõ lại 1 trong số đó để mở khóa nhé.' : ' — gõ lại để mở khóa nhé.');
+    } else if (n >= 1) {
+      el.append(many ? `Gợi ý (gõ 1 trong ${targets.length} nghĩa): ` : 'Gợi ý: ');
+      targets.forEach((t) => el.append(h('code', {}, VL.mask(t)), ' '));
+    }
   }
 
   function shake() {
