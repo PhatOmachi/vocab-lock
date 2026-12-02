@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Vocab Lock – Học từ vựng khi lướt web",
   "short_name": "Vocab Lock",
-  "version": "2.9.5",
+  "version": "2.9.6",
   "description": "Lưu từ tiếng Anh kèm nghĩa tiếng Việt, thỉnh thoảng khóa trình duyệt hỏi lại nghĩa cho đến khi bạn trả lời đúng.",
   "permissions": ["storage", "alarms", "contextMenus", "scripting", "offscreen", "tts"],
   "host_permissions": ["<all_urls>"],

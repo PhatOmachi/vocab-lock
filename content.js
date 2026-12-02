@@ -1563,6 +1563,15 @@
   function renderQuickMeaning(state, r) {
     const { body, foot } = state.el;
     body.textContent = '';
+    // Từ/cụm ngắn: loa + phiên âm như bản chi tiết; câu dài: chỉ nút loa (không tra từ điển)
+    if (state.text.split(/\s+/).length <= 4) body.append(pronRow(() => state.text).row);
+    else {
+      const b = h('button', {
+        class: 'spk', type: 'button', title: 'Nghe đọc (nhấn lần nữa để nghe chậm)', 'aria-label': 'Nghe đọc',
+        onclick: () => speak(state.text, b)
+      }, I('speaker', 15));
+      body.append(h('div', { class: 'pron' }, b));
+    }
     body.append(h('div', { class: 'tbig' }, r.vi));
     foot.textContent = '';
     foot.append(
