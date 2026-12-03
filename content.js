@@ -1564,7 +1564,7 @@
     const { body, foot } = state.el;
     body.textContent = '';
     // Từ/cụm ngắn: loa + phiên âm như bản chi tiết; câu dài: chỉ nút loa (không tra từ điển)
-    if (state.text.split(/\s+/).length <= 4) body.append(pronRow(() => state.text).row);
+    if (state.text.split(/\s+/).length <= 4) body.append(pronRow(() => state.text, { readingText: r.reading }).row);
     else {
       const b = h('button', {
         class: 'spk', type: 'button', title: 'Nghe đọc (nhấn lần nữa để nghe chậm)', 'aria-label': 'Nghe đọc',
@@ -1579,7 +1579,7 @@
         kind: 'primary',
         onclick: () => {
           closeTranslate();
-          openSaveBox(state.text, { vi: r.vi, context: state.context });
+          openSaveBox(state.text, { vi: r.vi, context: state.context, extras: r.reading ? { reading: r.reading } : {} });
         }
       }),
       h('span', { class: 'grow' }),

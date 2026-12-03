@@ -1016,14 +1016,19 @@ async function quickMeaningAI(text) {
   if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
   const hit = quickCache.get(text);
   if (hit) return hit;
-  const r = await llm(
-`Translate into Vietnamese: ${q(text)}
+  const short = text.split(/\s+/).length <= 4;
+  const r = await llm(short
+    ? `Translate into Vietnamese: ${q(text)}
+Return ONLY JSON: {"vi": "...", "reading": "..."}
+- vi: 1 to 3 short common Vietnamese meanings separated by ", ".
+- reading: approximate English pronunciation written with Vietnamese syllables joined by "-", stressed syllable in UPPERCASE. Example: ubiquitous -> "diu-BÍCH-quơ-tợt".
+No explanations, no notes.`
+    : `Translate into Vietnamese: ${q(text)}
 Return ONLY JSON: {"vi": "..."}
-If it is a word or short phrase: 1 to 3 short common Vietnamese meanings separated by ", ".
-If it is a sentence: one natural Vietnamese translation. No explanations, no notes.`, { timeout: 15000, feature: 'quick' });
+One natural Vietnamese translation. No explanations, no notes.`, { timeout: 15000, feature: 'quick' });
   const vi = VL.clean(r.vi, 1000);
   if (!vi) return { ok: false, error: 'AI không trả về nghĩa.' };
-  const out = { ok: true, mode: 'quick', text, vi };
+  const out = { ok: true, mode: 'quick', text, vi, reading: short ? VL.clean(r.reading, 80) : '' };
   cacheSet(quickCache, text, out, 200);
   return out;
 }

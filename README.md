@@ -83,7 +83,7 @@ Cần cấu hình **Mô hình AI** ở trên. Bôi đen một từ, cụm từ h
 - Bấm nút **Dịch** nhỏ hiện cạnh chữ vừa bôi đen (bật/tắt ở Quản lý → AI & giọng nói), hoặc
 - Chuột phải → **Dịch "…" bằng AI (Vocab Lock)**, hoặc
 - Nhấn **Alt + Q** (dịch đầy đủ), hoặc
-- Nhấn **Alt + W** — chỉ dịch nghĩa, nhanh nhất, kèm nút loa nghe phát âm (từ/cụm ngắn có cả phiên âm), hoặc
+- Nhấn **Alt + W** — chỉ dịch nghĩa, nhanh nhất, kèm nút loa nghe phát âm (từ/cụm ngắn có cả phiên âm và cách đọc kiểu Việt), hoặc
 - **Giữ Alt và nhấp đúp** vào một từ (mặc định) — hoặc **nhấn Ctrl 2 lần** khi đang bôi đen chữ.
 
 Chọn cách gọi dịch nhanh (Alt + nhấp đúp, Ctrl 2 lần, hoặc tắt) ở **Quản lý → AI & giọng nói → Dịch & học cùng AI → Cách gọi dịch nhanh**.
