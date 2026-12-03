@@ -86,6 +86,8 @@ Cần cấu hình **Mô hình AI** ở trên. Bôi đen một từ, cụm từ h
 - Nhấn **Alt + W** — chỉ dịch nghĩa, nhanh nhất, kèm nút loa nghe phát âm (từ/cụm ngắn có cả phiên âm và cách đọc kiểu Việt), hoặc
 - **Giữ Alt và nhấp đúp** vào một từ (mặc định) — hoặc **nhấn Ctrl 2 lần** khi đang bôi đen chữ.
 
+Nếu từ/cụm từ **đã có trong danh sách**, bong bóng hiện ngay nghĩa đã lưu (không gọi AI, không tốn lượt); muốn AI dịch lại thì bấm **Dịch bằng AI**.
+
 Chọn cách gọi dịch nhanh (Alt + nhấp đúp, Ctrl 2 lần, hoặc tắt) ở **Quản lý → AI & giọng nói → Dịch & học cùng AI → Cách gọi dịch nhanh**.
 
 Kết quả hiện trong một bong bóng nhỏ: nghĩa đúng ngữ cảnh (từ/cụm từ) hoặc bản dịch (câu), phần chi tiết theo **mẫu dịch**, câu ví dụ, cùng vài từ đáng học trong câu. Trong bong bóng có:

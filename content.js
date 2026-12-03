@@ -1560,6 +1560,34 @@
     placeBubble(state.el.card, state.rect);
   }
 
+  /** Từ đã có trong danh sách: hiện nghĩa đã lưu, không tốn lượt gọi AI */
+  function renderSavedWord(state, w) {
+    const { body, foot } = state.el;
+    body.textContent = '';
+    const pron = pronRow(() => state.text, { readingText: w.reading });
+    if (w.ipaAI) pron.setAi({ ipa: w.ipaAI, reading: w.reading });
+    body.append(pron.row);
+    body.append(h('div', { class: 'tmeta' }, w.pos ? lozenge(w.pos) : null, h('span', {}, 'Đã lưu trong danh sách')));
+    body.append(h('div', { class: 'tbig' }, VL.meanings(w.vi).join(', ') || w.vi));
+    if (!state.quick && w.example) {
+      body.append(h('div', { class: 'example' }, w.example, w.exampleVi ? h('span', { class: 'vi' }, w.exampleVi) : null));
+    }
+    foot.textContent = '';
+    foot.append(
+      btn('Sửa', {
+        onclick: () => {
+          closeTranslate();
+          openSaveBox(state.text, { context: state.context });
+        }
+      }),
+      h('span', { class: 'grow' }),
+      copyButton(() => w.vi),
+      btn('Dịch bằng AI', {
+        onclick: () => openTranslate(state.text, { context: state.context, rect: state.rect, quick: state.quick, forceAi: true })
+      }));
+    placeBubble(state.el.card, state.rect);
+  }
+
   function renderQuickMeaning(state, r) {
     const { body, foot } = state.el;
     body.textContent = '';
@@ -1677,6 +1705,17 @@
     Object.assign(state.el, { card, body, foot });
     root.appendChild(card);
     placeBubble(card, rect);
+
+    // Từ đã lưu: hiện ngay từ kho, không gọi AI (trừ khi bấm "Dịch bằng AI")
+    if (!opts.forceAi && clean.length <= 120) {
+      try {
+        const d = await VL.getAll();
+        if (tr !== state) return;
+        const saved = d.words.find((w) => VL.key(w.en) === VL.key(clean));
+        if (saved && saved.vi) return renderSavedWord(state, saved);
+      } catch (e) { /* không đọc được kho thì dịch bằng AI như thường */ }
+      if (tr !== state) return;
+    }
 
     if (!caps.llm) {
       try {
