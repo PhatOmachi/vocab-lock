@@ -83,7 +83,7 @@ Cần cấu hình **Mô hình AI** ở trên. Bôi đen một từ, cụm từ h
 - Bấm nút **Dịch** nhỏ hiện cạnh chữ vừa bôi đen (bật/tắt ở Quản lý → AI & giọng nói), hoặc
 - Chuột phải → **Dịch "…" bằng AI (Vocab Lock)**, hoặc
 - Nhấn **Alt + Q** (dịch đầy đủ), hoặc
-- Nhấn **Alt + W** — chỉ dịch nghĩa, nhanh nhất, kèm nút loa nghe phát âm (từ/cụm ngắn có cả phiên âm và cách đọc kiểu Việt), hoặc
+- Nhấn **Alt + W** — chỉ dịch nghĩa bằng **Google Dịch miễn phí** (rất nhanh, không tốn token, không cần cấu hình AI), kèm nút loa nghe phát âm (từ/cụm ngắn có phiên âm). Bấm **Chi tiết** để AI dịch kỹ; bấm **Lưu** thì hộp lưu tự gọi AI điền nghĩa chính xác, cách đọc, ví dụ. Google Dịch lỗi/bị chặn thì tự chuyển sang AI. Hoặc
 - **Giữ Alt và nhấp đúp** vào một từ (mặc định) — hoặc **nhấn Ctrl 2 lần** khi đang bôi đen chữ.
 
 Nếu từ/cụm từ **đã có trong danh sách**, bong bóng hiện ngay nghĩa đã lưu (không gọi AI, không tốn lượt); muốn AI dịch lại thì bấm **Dịch bằng AI**.

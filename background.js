@@ -1033,6 +1033,27 @@ One natural Vietnamese translation. No explanations, no notes.`, { timeout: 1500
   return out;
 }
 
+/**
+ * Dịch nhanh MIỄN PHÍ bằng Google Dịch (endpoint gtx, không cần key, không tốn token).
+ * Chỉ lấy bản dịch chính: dữ liệu từ điển (dt=bd) của gtx xếp theo ABC, không có độ phổ biến nên bỏ.
+ */
+async function quickMeaningFree(text) {
+  if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
+  const ck = `free|${text}`;
+  const hit = quickCache.get(ck);
+  if (hit) return hit;
+  const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t&q='
+    + encodeURIComponent(text);
+  const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error(`Google Dịch lỗi ${res.status}`);
+  const j = await res.json();
+  const vi = VL.clean((Array.isArray(j && j[0]) ? j[0] : []).map((seg) => (seg && seg[0]) || '').join(''), 1000);
+  if (!vi) throw new Error('Google Dịch không trả về nghĩa.');
+  const out = { ok: true, mode: 'quick', source: 'google', text, vi, reading: '' };
+  cacheSet(quickCache, ck, out, 200);
+  return out;
+}
+
 /** Giải thích sâu một từ/cụm từ để học (sắc thái, cụm từ, từ gần nghĩa, lỗi hay gặp, ví dụ) */
 async function explainAI(en, vi, context) {
   const s = await getSettings();
@@ -1770,9 +1791,16 @@ const handlers = {
     return startPageTranslate(tab.id);
   },
 
+  /** Alt+W: Google Dịch miễn phí trước; lỗi mạng/bị chặn thì mới rơi về AI (nếu đã cấu hình) */
   async aiQuickMeaning(m) {
+    const text = VL.clean(m.text, 1000);
     try {
-      return await quickMeaningAI(VL.clean(m.text, 1000));
+      return await quickMeaningFree(text);
+    } catch (e) {
+      console.warn('[VL] Google Dịch lỗi, chuyển sang AI:', e && e.message);
+    }
+    try {
+      return await quickMeaningAI(text);
     } catch (e) {
       return fail(e);
     }
