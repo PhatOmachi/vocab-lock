@@ -6,6 +6,7 @@ const ALARM = 'vocab-lock-tick';
 // Có thể đổi khi test
 let DICT_API = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 let DEEPGRAM_BASE = 'https://api.deepgram.com/v1/';
+const MS_BASE = 'https://api.cognitive.microsofttranslator.com/';
 
 // Chạy tuần tự các thao tác ghi để nhiều tab gửi cùng lúc không ghi đè nhau
 let chain = Promise.resolve();
@@ -112,7 +113,7 @@ const llmReady = (c) => !!(c.baseUrl && c.model && (c.apiKey || !needsKey(c)));
 
 async function getSecrets() {
   const { secrets } = await chrome.storage.local.get('secrets');
-  const s = { deepgramKey: '', deepgramModel: 'nova-3', ...(secrets || {}) };
+  const s = { deepgramKey: '', deepgramModel: 'nova-3', msKey: '', msRegion: '', ...(secrets || {}) };
   // Chuyển key Gemini của bản 2.0 sang cấu hình mới
   if (!s.llm && s.geminiKey) {
     s.llm = { preset: 'gemini', format: 'gemini', baseUrl: VL.LLM_PRESETS.gemini.baseUrl, apiKey: s.geminiKey, model: s.geminiModel || '' };
@@ -1033,6 +1034,66 @@ One natural Vietnamese translation. No explanations, no notes.`, { timeout: 1500
   return out;
 }
 
+/* ---------------- Microsoft Translator (Azure, gói F0 miễn phí 2 triệu ký tự/tháng) ---------------- */
+
+function msHeaders(key, region) {
+  const h = { 'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/json' };
+  if (region) h['Ocp-Apim-Subscription-Region'] = region; // resource "Global" thì không cần
+  return h;
+}
+
+async function msPost(path, text, key, region, ms = 6000) {
+  let res;
+  try {
+    res = await fetchT(MS_BASE + path, { method: 'POST', headers: msHeaders(key, region), body: JSON.stringify([{ Text: text }]) }, ms);
+  } catch (e) {
+    if (e instanceof AIError) throw e;
+    throw new AIError('network', 'Không kết nối được tới Microsoft Translator.');
+  }
+  if (res.status === 401) throw new AIError('auth', 'Key Microsoft Translator không hợp lệ (hoặc sai region).');
+  if (res.status === 403) throw new AIError('auth', 'Microsoft Translator từ chối: hết hạn mức miễn phí hoặc sai region.');
+  if (res.status === 429) throw new AIError('rate', 'Microsoft Translator đang giới hạn lượt gọi.');
+  if (!res.ok) throw new AIError('http', `Microsoft Translator lỗi ${res.status}.`);
+  return res.json();
+}
+
+async function testMs(key, region) {
+  const j = await msPost('translate?api-version=3.0&from=en&to=vi', 'hello', key, region, 12000);
+  if (!(j && j[0] && j[0].translations && j[0].translations[0])) throw new AIError('http', 'Microsoft Translator trả về dữ liệu lạ.');
+  return true;
+}
+
+/**
+ * Dịch nhanh bằng Microsoft Translator. Từ/cụm ngắn: gọi song song tra từ điển (dictionary/lookup)
+ * để có thêm nghĩa xếp theo độ phổ biến (confidence). Tra từ điển lỗi thì vẫn dùng bản dịch chính.
+ */
+async function quickMeaningMs(text, key, region) {
+  const ck = `ms|${text}`;
+  const hit = quickCache.get(ck);
+  if (hit) return hit;
+  const short = text.split(/\s+/).length <= 4;
+  const [tr, dict] = await Promise.all([
+    msPost('translate?api-version=3.0&to=vi', text, key, region),
+    short ? msPost('dictionary/lookup?api-version=3.0&from=en&to=vi', text, key, region).catch(() => null) : null
+  ]);
+  const main = VL.clean(tr && tr[0] && tr[0].translations && tr[0].translations[0] && tr[0].translations[0].text, 1000);
+  const terms = [];
+  const push = (t) => {
+    const v = VL.clean(t, 200);
+    if (v && !terms.some((x) => x.toLowerCase() === v.toLowerCase())) terms.push(v);
+  };
+  push(main);
+  const entries = (dict && dict[0] && Array.isArray(dict[0].translations) ? dict[0].translations : [])
+    .filter((e) => e && e.displayTarget && (e.confidence || 0) >= 0.05)
+    .sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
+  for (const e of entries) if (terms.length < 3) push(e.displayTarget);
+  const vi = VL.clean(terms.join(', '), 1000);
+  if (!vi) throw new AIError('http', 'Microsoft Translator không trả về nghĩa.');
+  const out = { ok: true, mode: 'quick', source: 'microsoft', text, vi, reading: '' };
+  cacheSet(quickCache, ck, out, 200);
+  return out;
+}
+
 /**
  * Dịch nhanh MIỄN PHÍ bằng Google Dịch (endpoint gtx, không cần key, không tốn token).
  * Chỉ lấy bản dịch chính: dữ liệu từ điển (dt=bd) của gtx xếp theo ABC, không có độ phổ biến nên bỏ.
@@ -1673,7 +1734,8 @@ const handlers = {
       ok: true,
       llm: { preset: c.preset, format: c.format, baseUrl: c.baseUrl, model: c.model, hasKey: !!c.apiKey, masked: mask(c.apiKey),
         ready: llmReady(c), needsKey: c.baseUrl ? needsKey(c) : true, name: VL.llmName(c) },
-      deepgram: { set: !!s.deepgramKey, masked: mask(s.deepgramKey), model: s.deepgramModel }
+      deepgram: { set: !!s.deepgramKey, masked: mask(s.deepgramKey), model: s.deepgramModel },
+      ms: { set: !!s.msKey, masked: mask(s.msKey), region: s.msRegion || '' }
     };
   },
 
@@ -1738,6 +1800,25 @@ const handlers = {
     }
   },
 
+  /** Lưu key Microsoft Translator sau khi dịch thử thành công; key rỗng = xóa */
+  async saveMsTranslator(m) {
+    const s = await getSecrets();
+    const key = m.key !== undefined ? VL.clean(m.key, 200) : s.msKey;
+    const region = VL.clean(m.region !== undefined ? m.region : s.msRegion, 40).toLowerCase().replace(/\s+/g, '');
+    if (!key) {
+      await saveSecrets({ msKey: '', msRegion: '' });
+      return { ok: true, cleared: true };
+    }
+    try {
+      await testMs(key, region);
+      await saveSecrets({ msKey: key, msRegion: region });
+      for (const k of [...quickCache.keys()]) if (k.startsWith('ms|')) quickCache.delete(k);
+      return { ok: true };
+    } catch (e) {
+      return fail(e);
+    }
+  },
+
   setMic: (m) => refreshCaps({ mic: !!m.granted }),
 
   /* ---- AI: dùng ---- */
@@ -1791,9 +1872,18 @@ const handlers = {
     return startPageTranslate(tab.id);
   },
 
-  /** Alt+W: Google Dịch miễn phí trước; lỗi mạng/bị chặn thì mới rơi về AI (nếu đã cấu hình) */
+  /** Alt+W: Microsoft Translator (nếu có key) → Google Dịch miễn phí → AI (nếu đã cấu hình) */
   async aiQuickMeaning(m) {
     const text = VL.clean(m.text, 1000);
+    if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
+    const s = await getSecrets();
+    if (s.msKey) {
+      try {
+        return await quickMeaningMs(text, s.msKey, s.msRegion);
+      } catch (e) {
+        console.warn('[VL] Microsoft Translator lỗi, chuyển sang Google Dịch:', e && e.message);
+      }
+    }
     try {
       return await quickMeaningFree(text);
     } catch (e) {
@@ -1885,7 +1975,7 @@ const handlers = {
 };
 
 // Việc chỉ đọc / gọi mạng thì chạy song song, không chặn việc chấm bài
-const PARALLEL = new Set(['getPron', 'speak', 'speakSentence', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram',
+const PARALLEL = new Set(['getPron', 'speak', 'speakSentence', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram', 'saveMsTranslator',
   'aiFill', 'aiGrade', 'aiTranslate', 'aiTranslateBatch', 'pageTrStart', 'aiQuickMeaning', 'aiExplain', 'aiAnalyzeSentence', 'aiOcr', 'openOptions', 'recStart', 'recStop', 'recCancel']);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

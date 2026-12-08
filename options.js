@@ -558,15 +558,21 @@ async function loadAiConfig() {
   $('#dKey').placeholder = c.deepgram.set ? `Đã lưu: ${c.deepgram.masked} — nhập key mới để thay` : 'Deepgram API key';
   $('#dModel').value = c.deepgram.model || 'nova-3';
   showClear('d', c.deepgram.set);
+
+  setStatus('#mStatus', c.ms.set ? 'ok' : 'none');
+  $('#mKey').value = '';
+  $('#mKey').placeholder = c.ms.set ? `Đã lưu: ${c.ms.masked} — nhập key mới để thay` : 'Azure Translator key';
+  $('#mRegion').value = c.ms.region || '';
+  showClear('m', c.ms.set, 'saveMsTranslator');
 }
 
-function showClear(p, show) {
+function showClear(p, show, type = 'saveDeepgram') {
   let b = $(`#${p}Clear`);
   if (!b) {
     b = el('button', { id: `${p}Clear`, className: 'btn subtle', type: 'button', textContent: 'Xóa key' });
     b.addEventListener('click', async () => {
       if (!confirm('Xóa key này khỏi máy?')) return;
-      await chrome.runtime.sendMessage({ type: 'saveDeepgram', key: '' });
+      await chrome.runtime.sendMessage({ type, key: '' });
       flag('success', 'Đã xóa key');
       setMsg($(`#${p}Msg`), '', '');
       loadAiConfig();
@@ -626,6 +632,29 @@ async function saveDeepgramKey() {
   }
 }
 $('#dSave').addEventListener('click', saveDeepgramKey);
+
+async function saveMsKey() {
+  const key = $('#mKey').value.trim();
+  setStatus('#mStatus', 'busy');
+  setMsg($('#mMsg'), 'info', 'Đang dịch thử với Microsoft Translator…', true);
+  $('#mSave').disabled = true;
+  const r = await chrome.runtime.sendMessage({ type: 'saveMsTranslator', ...(key ? { key } : {}), region: $('#mRegion').value.trim() });
+  $('#mSave').disabled = false;
+  if (r && r.ok && !r.cleared) {
+    setStatus('#mStatus', 'ok');
+    setMsg($('#mMsg'), 'success', 'Kết nối thành công — Alt + W sẽ dịch bằng Microsoft Translator.');
+    flag('success', 'Đã kết nối Microsoft Translator');
+    loadAiConfig();
+  } else if (r && r.cleared) {
+    setStatus('#mStatus', 'none');
+    setMsg($('#mMsg'), 'error', 'Nhập API key trước đã.');
+  } else {
+    setStatus('#mStatus', 'err');
+    setMsg($('#mMsg'), 'error', (r && r.error) || 'Không kiểm tra được key.');
+  }
+}
+$('#mSave').addEventListener('click', saveMsKey);
+$('#mKey').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveMsKey(); });
 $('#dModel').addEventListener('change', async () => {
   const c = await chrome.runtime.sendMessage({ type: 'getAiConfig' });
   if (c && c.deepgram.set) saveDeepgramKey();

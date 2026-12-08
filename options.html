@@ -226,6 +226,28 @@
 
           <div class="ai-card">
             <div class="head">
+              <div class="logo"><span data-icon="book"></span></div>
+              <div><div class="h3">Microsoft Translator</div><div class="small subtlest">Dịch nhanh Alt + W: nhanh, nhiều nghĩa theo độ phổ biến, không tốn token AI</div></div>
+              <span class="lz" id="mStatus">Chưa cấu hình</span>
+            </div>
+            <div class="field">
+              <label class="flabel" for="mKey">API key</label>
+              <div class="keyrow">
+                <div class="tf"><input type="password" id="mKey" placeholder="Azure Translator key" autocomplete="off" spellcheck="false"><button class="ibtn" type="button" data-reveal="mKey" title="Hiện / ẩn key"><span data-icon="eye"></span></button></div>
+                <button class="btn primary" id="mSave" type="button">Lưu &amp; kiểm tra</button>
+              </div>
+              <div class="helper">Tạo resource <b>Translator</b> gói <b>F0 (miễn phí 2 triệu ký tự/tháng)</b> trên <a href="https://portal.azure.com" target="_blank" rel="noopener">portal.azure.com</a>, lấy key ở mục <i>Keys and Endpoint</i>. Chưa có key hoặc Microsoft lỗi thì tự dùng Google Dịch miễn phí.</div>
+              <div class="imsg" id="mMsg"></div>
+            </div>
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="mRegion">Region</label>
+              <div class="tf"><input type="text" id="mRegion" placeholder="vd: southeastasia (để trống nếu là Global)" autocomplete="off" spellcheck="false"></div>
+              <div class="helper">Lấy ở mục <i>Location/Region</i> trong Keys and Endpoint.</div>
+            </div>
+          </div>
+
+          <div class="ai-card">
+            <div class="head">
               <div class="logo"><span data-icon="mic"></span></div>
               <div><div class="h3">Deepgram</div><div class="small subtlest">Nhận diện giọng nói: luyện phát âm, trả lời bằng giọng nói</div></div>
               <span class="lz" id="dStatus">Chưa cấu hình</span>

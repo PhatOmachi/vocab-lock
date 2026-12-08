@@ -285,6 +285,7 @@
   }
   const lozenge = (text, kind = '') => h('span', { class: `lz ${kind}` }, text);
 
+  const MT_NAMES = { google: 'Google Dịch', microsoft: 'Microsoft Translator' };
   const MSG_ICONS = { error: 'error', success: 'success', info: 'info', ai: 'sparkles' };
   function setMsg(el, kind, text, { loading = false } = {}) {
     el.className = `imsg ${kind || ''}`;
@@ -1044,7 +1045,7 @@
     const pron = pronRow(() => en.value, { readingText: extras.reading });
     if (pre) {
       pron.setAi({ ipa: extras.ipaAI, reading: extras.reading });
-      if (!existing && pre.vi) setMsg(msg, 'ai', `Đã điền nghĩa từ ${pre.source === 'google' ? 'Google Dịch' : aiName()} — kiểm tra lại rồi bấm Lưu.`);
+      if (!existing && pre.vi) setMsg(msg, 'ai', `Đã điền nghĩa từ ${MT_NAMES[pre.source] || aiName()} — kiểm tra lại rồi bấm Lưu.`);
     }
 
     function renderAi() {
@@ -1601,7 +1602,8 @@
       body.append(h('div', { class: 'pron' }, b));
     }
     body.append(h('div', { class: 'tbig' }, r.vi));
-    if (r.source === 'google') body.append(h('div', { class: 'imsg info' }, 'Google Dịch · bấm Chi tiết để AI dịch kỹ hơn'));
+    const srcName = MT_NAMES[r.source];
+    if (srcName) body.append(h('div', { class: 'imsg info' }, `${srcName} · bấm Chi tiết để AI dịch kỹ hơn`));
     foot.textContent = '';
     foot.append(
       btn('Lưu', {
@@ -1610,7 +1612,7 @@
           closeTranslate();
           openSaveBox(state.text, {
             vi: r.vi, context: state.context, extras: r.reading ? { reading: r.reading } : {},
-            source: r.source, aiFill: r.source === 'google'
+            source: r.source, aiFill: r.source === 'google' || r.source === 'microsoft'
           });
         }
       }),
