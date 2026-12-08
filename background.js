@@ -1703,7 +1703,9 @@ const handlers = {
     // Ưu tiên phiên âm bạn tự nhập > từ điển > AI gợi ý
     if (w && w.ipaCustom) ipa = w.ipaCustom;
     else if (!ipa && w && w.ipaAI) ipa = w.ipaAI;
-    return { ok: true, ipa, reading: (w && w.reading) || '', hasAudio: !!audio, found: !!(p && p.found) };
+    // readingAuto: cách đọc kiểu Việt tự đổi từ IPA (dùng khi chưa có cách đọc do bạn/AI cung cấp)
+    return { ok: true, ipa, reading: (w && w.reading) || '', readingAuto: ipa ? VL.ipaToVi(ipa) : '',
+      hasAudio: !!audio, found: !!(p && p.found) };
   },
 
   async speak(m) {

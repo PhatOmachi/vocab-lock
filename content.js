@@ -381,7 +381,7 @@
     /** Gán phiên âm/cách đọc do AI gợi ý (dùng khi từ điển không có) */
     const setAi = ({ ipa: aiIpa, reading: r }) => {
       state.fallbackIpa = aiIpa || '';
-      state.reading = r || state.reading;
+      state.reading = r || state.reading || (!state.ipa && aiIpa ? VL.ipaToVi(aiIpa) : '');
       paint();
     };
     const refresh = async () => {
@@ -396,7 +396,7 @@
       if (my !== seq) return;
       ipa.setAttribute('data-empty', '');
       state.ipa = (r && r.ipa) || '';
-      state.reading = (r && r.reading) || state.reading;
+      state.reading = (r && r.reading) || state.reading || (r && r.readingAuto) || '';
       paint();
     };
     refresh();
