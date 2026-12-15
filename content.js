@@ -183,10 +183,17 @@
   animation:drop .18s cubic-bezier(.15,1,.3,1)}
 .tpop .ptitle{word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tpop .pfoot{flex-wrap:wrap;row-gap:8px}
+/* đầu + chân cố định, chỉ thân cuộn: nội dung dài không bị che, luôn thấy nút Lưu/Chi tiết */
+.tpop{display:flex;flex-direction:column;overflow:hidden}
+.tpop .phead,.tpop .pfoot{flex:none}
+.tpop .pbody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:4px;
+  scrollbar-width:thin;scrollbar-color:var(--text-subtlest) transparent}
+.tpop .pbody::-webkit-scrollbar{width:8px}
+.tpop .pbody::-webkit-scrollbar-thumb{background:var(--text-subtlest);border-radius:4px}
 .tpop.quick{width:min(300px,calc(100vw - 16px))}
 .tmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}
 .tbig{font-size:20px;line-height:28px;font-weight:600;color:var(--text);word-break:break-word;margin-top:4px}
-.tbig.long{font-size:15px;line-height:22px;font-weight:500;max-height:min(40vh,264px);overflow-y:auto;overscroll-behavior:contain;padding-right:6px;white-space:pre-wrap}
+.tbig.long{font-size:15px;line-height:22px;font-weight:500}
 .detail{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:13px;line-height:20px;color:var(--text-subtle)}
 .detail .dl b{color:var(--text);font-weight:600}
 .twords{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
