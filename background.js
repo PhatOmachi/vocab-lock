@@ -937,7 +937,7 @@ Rules:
       .filter((w) => w.en && w.vi);
     out = {
       ok: true, mode: 'sentence', text,
-      translation: VL.clean(r.translation, 1000),
+      translation: VL.clean(r.translation, 4000),
       detail: detailText(r.detail),
       words
     };
@@ -1027,7 +1027,7 @@ No explanations, no notes.`
     : `Translate into Vietnamese: ${q(text)}
 Return ONLY JSON: {"vi": "..."}
 One natural Vietnamese translation. No explanations, no notes.`, { timeout: 15000, feature: 'quick' });
-  const vi = VL.clean(r.vi, 1000);
+  const vi = VL.clean(r.vi, 4000);
   if (!vi) return { ok: false, error: 'AI không trả về nghĩa.' };
   const out = { ok: true, mode: 'quick', text, vi, reading: short ? VL.clean(r.reading, 80) : '' };
   cacheSet(quickCache, text, out, 200);
@@ -1076,18 +1076,19 @@ async function quickMeaningMs(text, key, region) {
     msPost('translate?api-version=3.0&to=vi', text, key, region),
     short ? msPost('dictionary/lookup?api-version=3.0&from=en&to=vi', text, key, region).catch(() => null) : null
   ]);
-  const main = VL.clean(tr && tr[0] && tr[0].translations && tr[0].translations[0] && tr[0].translations[0].text, 1000);
+  const main = VL.clean(tr && tr[0] && tr[0].translations && tr[0].translations[0] && tr[0].translations[0].text, 4000);
   const terms = [];
-  const push = (t) => {
-    const v = VL.clean(t, 200);
+  // Bản dịch chính giữ nguyên độ dài (câu/đoạn dài), chỉ nghĩa từ điển mới cắt ngắn
+  const push = (t, max = 200) => {
+    const v = VL.clean(t, max);
     if (v && !terms.some((x) => x.toLowerCase() === v.toLowerCase())) terms.push(v);
   };
-  push(main);
+  push(main, 4000);
   const entries = (dict && dict[0] && Array.isArray(dict[0].translations) ? dict[0].translations : [])
     .filter((e) => e && e.displayTarget && (e.confidence || 0) >= 0.05)
     .sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
   for (const e of entries) if (terms.length < 3) push(e.displayTarget);
-  const vi = VL.clean(terms.join(', '), 1000);
+  const vi = VL.clean(terms.join(', '), 4000);
   if (!vi) throw new AIError('http', 'Microsoft Translator không trả về nghĩa.');
   const out = { ok: true, mode: 'quick', source: 'microsoft', text, vi, reading: '' };
   cacheSet(quickCache, ck, out, 200);
@@ -1108,7 +1109,7 @@ async function quickMeaningFree(text) {
   const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error(`Google Dịch lỗi ${res.status}`);
   const j = await res.json();
-  const vi = VL.clean((Array.isArray(j && j[0]) ? j[0] : []).map((seg) => (seg && seg[0]) || '').join(''), 1000);
+  const vi = VL.clean((Array.isArray(j && j[0]) ? j[0] : []).map((seg) => (seg && seg[0]) || '').join(''), 4000);
   if (!vi) throw new Error('Google Dịch không trả về nghĩa.');
   const out = { ok: true, mode: 'quick', source: 'google', text, vi, reading: '' };
   cacheSet(quickCache, ck, out, 200);
