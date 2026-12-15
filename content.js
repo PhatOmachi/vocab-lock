@@ -186,6 +186,7 @@
 .tpop.quick{width:min(300px,calc(100vw - 16px))}
 .tmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}
 .tbig{font-size:20px;line-height:28px;font-weight:600;color:var(--text);word-break:break-word;margin-top:4px}
+.tbig.long{font-size:15px;line-height:22px;font-weight:500;max-height:min(40vh,264px);overflow-y:auto;overscroll-behavior:contain;padding-right:6px;white-space:pre-wrap}
 .detail{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:13px;line-height:20px;color:var(--text-subtle)}
 .detail .dl b{color:var(--text);font-weight:600}
 .twords{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
@@ -1368,6 +1369,12 @@
     }
   }
 
+  /** Bản dịch dài: chữ nhỏ hơn + cuộn riêng trong khung để không bị cắt */
+  const isLongText = (t) => String(t || '').length > 90;
+  function bigText(text) {
+    return h('div', { class: isLongText(text) ? 'tbig long' : 'tbig' }, text);
+  }
+
   function placeBubble(card, rect) {
     if (!card) return;
     const m = 8;
@@ -1535,7 +1542,7 @@
         r.pos ? lozenge(r.pos) : null,
         r.reading ? h('span', {}, `đọc: ${r.reading}`) : null));
     }
-    if (r.vi) body.append(h('div', { class: 'tbig' }, r.vi));
+    if (r.vi) body.append(bigText(r.vi));
     const detail = detailBlock(r.detail);
     if (detail) body.append(detail);
     if (r.example) {
@@ -1569,7 +1576,7 @@
     if (w.ipaAI) pron.setAi({ ipa: w.ipaAI, reading: w.reading });
     body.append(pron.row);
     body.append(h('div', { class: 'tmeta' }, w.pos ? lozenge(w.pos) : null, h('span', {}, 'Đã lưu trong danh sách')));
-    body.append(h('div', { class: 'tbig' }, VL.meanings(w.vi).join(', ') || w.vi));
+    body.append(bigText(VL.meanings(w.vi).join(', ') || w.vi));
     if (!state.quick && w.example) {
       body.append(h('div', { class: 'example' }, w.example, w.exampleVi ? h('span', { class: 'vi' }, w.exampleVi) : null));
     }
@@ -1601,7 +1608,7 @@
       }, I('speaker', 15));
       body.append(h('div', { class: 'pron' }, b));
     }
-    body.append(h('div', { class: 'tbig' }, r.vi));
+    body.append(bigText(r.vi));
     const srcName = MT_NAMES[r.source];
     if (srcName) body.append(h('div', { class: 'imsg info' }, `${srcName} · bấm Chi tiết để AI dịch kỹ hơn`));
     foot.textContent = '';
@@ -1639,13 +1646,14 @@
       state.partial = { line, note };
     }
     state.partial.line.textContent = text;
+    state.partial.line.classList.toggle('long', isLongText(text));
     requestPlace(state);
   }
 
   function renderTranslateSentence(state, r) {
     const { body, foot } = state.el;
     body.textContent = '';
-    if (r.translation) body.append(h('div', { class: 'tbig' }, r.translation));
+    if (r.translation) body.append(bigText(r.translation));
     const detail = detailBlock(r.detail);
     if (detail) body.append(detail);
 
