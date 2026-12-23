@@ -1,0 +1,128 @@
+/* Vocab Lock – Thuyết minh YouTube: các hàm thuần (không chạm DOM, không gọi mạng) */
+var VLDUB = (() => {
+  const CPS = 15;        // ký tự/giây của giọng Edge vi-VN ở 1x (đo 13,5–17,5)
+  const PAUSE = 0.8;     // giây nghỉ của giọng giữa hai câu, cũng là khoảng hở khi chuyển đoạn
+  const MIN_VIDEO = 0.85; // video được chậm lại thấp nhất bao nhiêu lần tốc độ người xem chọn
+  const SPACE = /[\s ​]+/;
+
+  /**
+   * Phụ đề json3 của YouTube -> [{ t: từ, s: mili giây }], đã sắp theo thời gian.
+   * Phụ đề tự động có mốc từng từ; phụ đề do kênh làm thì chia thời lượng dòng theo số ký tự.
+   */
+  function parseJson3(body) {
+    let j = body;
+    if (typeof body === 'string') { try { j = JSON.parse(body); } catch (e) { return []; } }
+    const events = j && Array.isArray(j.events) ? j.events.slice(0, 50000) : [];
+    const out = [];
+    const push = (text, s) => { if (/[\p{L}\p{N}]/u.test(text)) out.push({ t: text.slice(0, 80), s: Math.round(s) }); };
+    for (const e of events) {
+      if (!e || !Array.isArray(e.segs) || e.aAppend) continue;
+      const t0 = Number(e.tStartMs);
+      if (!Number.isFinite(t0) || t0 < 0) continue;
+      const segs = e.segs.map((g) => ({ t: String((g && g.utf8) || ''), o: Number(g && g.tOffsetMs) || 0 }));
+      if (segs.some((g) => g.o > 0)) {
+        for (const g of segs) {
+          if (/^\s*\[.*\]\s*$/.test(g.t)) continue; // [Music], [Applause]
+          for (const w of g.t.replace(/>>+/g, ' ').split(SPACE)) push(w, t0 + g.o);
+        }
+        continue;
+      }
+      const full = segs.map((g) => g.t).join('').replace(/\[[^\]]*\]|[♪♫]|>>+/g, ' ');
+      const words = full.split(SPACE).filter(Boolean);
+      const total = words.reduce((n, w) => n + w.length + 1, 0) || 1;
+      const dur = Math.max(0, Number(e.dDurationMs) || 0);
+      let at = 0;
+      for (const w of words) { push(w, t0 + (dur * at) / total); at += w.length + 1; }
+    }
+    return out.sort((a, b) => a.s - b.s);
+  }
+
+  /** Số ký tự tiếng Việt nên có cho một đoạn dài d giây (giọng còn tăng tốc được nên cho dư 15%) */
+  function charBudget(d, cps = CPS) {
+    return Math.max(12, Math.floor(Math.max(0, d - PAUSE) * cps * 1.15));
+  }
+
+  const STOP = /[.?!…]["'”’)]*$/, CLAUSE = /[,;:–—]["'”’)]*$/;
+
+  /**
+   * Gộp từ thành đoạn đọc. s = mốc bắt đầu (ms), d = số giây tới đoạn kế.
+   * Ưu tiên ngắt ở cuối câu; câu dài thì ngắt ở dấu phẩy; không có dấu câu thì ngắt ở chỗ nghỉ dài nhất.
+   * Dài nhất khoảng 13,5 giây.
+   */
+  function buildUnits(words) {
+    const list = Array.isArray(words) ? words : [];
+    const end = list.map((w, i) => (i + 1 < list.length ? list[i + 1].s : w.s + 1500)); // hết từ i = lúc từ kế bắt đầu
+    const stopAt = new Array(list.length + 1).fill(Infinity); // lúc câu chứa từ i kết thúc
+    for (let i = list.length - 1; i >= 0; i--) stopAt[i] = STOP.test(list[i].t) ? end[i] : stopAt[i + 1];
+
+    const units = [];
+    let a = 0; // từ đầu tiên của đoạn đang gộp
+    const flush = (to) => {
+      if (to < a) return;
+      units.push({ id: units.length + 1, s: list[a].s, en: list.slice(a, to + 1).map((w) => w.t).join(' ').slice(0, 800) });
+      a = to + 1;
+    };
+    /** Chỗ ngắt đỡ gượng nhất khi câu quá dài: khoảng nghỉ lớn nhất trong nửa sau của đoạn */
+    const softest = (to) => {
+      let best = to, top = -1;
+      for (let k = a; k <= to; k++) {
+        const d = end[k] - list[a].s;
+        if (d < 6000 || d > 12000) continue;
+        const score = end[k] - list[k].s + (CLAUSE.test(list[k].t) ? 400 : 0);
+        if (score >= top) { top = score; best = k; }
+      }
+      return best;
+    };
+    list.forEach((w, i) => {
+      const gap = end[i] - w.s, d = end[i] - list[a].s;
+      if (STOP.test(w.t)) { if (d > 4500 || (d > 1500 && gap > 900)) flush(i); return; }
+      const rest = stopAt[i + 1] - end[i];     // còn bao lâu nữa mới hết câu
+      const near = d + rest <= 13500;          // sắp hết câu: chờ luôn cho trọn câu
+      if ((gap > 2500 && d > 1500)
+        || (CLAUSE.test(w.t) && d > 5500 && rest > 3000)
+        || (near ? gap > 1200 && d > 5000 && rest > 2000 : (d > 5000 && gap > 650) || (d > 8000 && gap > 400))) flush(i);
+      else if (!near && d > 12000) flush(softest(i));
+    });
+    flush(list.length - 1);
+    units.forEach((u, i) => {
+      const next = units[i + 1] ? units[i + 1].s : u.s + 5000;
+      u.d = Math.max(0.3, (next - u.s) / 1000);
+      u.max = Math.min(700, charBudget(u.d - innerStops(u.en) * PAUSE)); // giọng cũng nghỉ sau mỗi câu bên trong
+    });
+    return units;
+  }
+
+  /** Đoạn nên đọc khi đang ở mốc t (ms): đoạn hiện tại nếu mới qua chưa tới một nửa, không thì đoạn kế */
+  function locate(units, t) {
+    let i = 0;
+    while (i < units.length && units[i].s + units[i].d * 500 < t) i++;
+    return i;
+  }
+
+  /** Số chỗ nghỉ cuối câu nằm giữa đoạn */
+  const innerStops = (vi) => (String(vi).trim().match(/[.?!…]+["'”’)]*\s+(?=\S)/g) || []).length;
+
+  /**
+   * Chọn tốc độ giọng và tốc độ video cho một đoạn.
+   * win: giây video tới đoạn kế; late: giây thật đã trễ; rate: tốc độ người xem chọn.
+   * Trả { voice, video, over } — over = số giây thật vẫn bị lố sau khi đã tăng/giảm hết mức.
+   */
+  function planSpeech({ vi, win, rate = 1, late = 0, cps = CPS, maxRate = 1.4 }) {
+    const top = rate > 1 ? Math.min(2, maxRate * rate) : maxRate;
+    const need = String(vi || '').length / cps + innerStops(vi) * PAUSE;
+    const avail = Math.max(0.5, win / rate - Math.max(0, late) - PAUSE);
+    const voice = Math.min(top, Math.max(1, need / avail));
+    const left = need / voice;
+    const video = left > avail * 1.02 ? rate * Math.max(MIN_VIDEO, avail / left) : rate;
+    return { voice: Math.round(voice * 100) / 100, video: Math.round(video * 100) / 100, over: Math.max(0, left - avail * (rate / video)) };
+  }
+
+  /** Vị trí bắt đầu của từ cuối cùng có thể đọc được */
+  function lastWordAt(vi) {
+    const m = /[\p{L}\p{N}%$€£+]+[^\p{L}\p{N}\s]*\s*$/u.exec(String(vi || ''));
+    return m ? m.index : 0;
+  }
+
+  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, locate, innerStops, planSpeech, lastWordAt };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = VLDUB;

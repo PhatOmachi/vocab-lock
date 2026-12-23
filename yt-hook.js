@@ -1,0 +1,106 @@
+/* Vocab Lock – chạy trong trang YouTube (world MAIN): lấy phụ đề mà trình phát tự tải và bật/tắt CC.
+   YouTube trả thân rỗng nếu tự gọi link phụ đề, nên phải đọc đúng phản hồi mà trình phát nhận được.
+   Trao đổi với dub.js bằng CustomEvent trên document, detail là chuỗi JSON. Không giữ logic nào khác ở đây. */
+(() => {
+  if (window.__vlDubHook) return;
+  Object.defineProperty(window, '__vlDubHook', { value: true });
+
+  const MAX = 5e6;
+  const bodies = new Map(); // "videoId|kind" -> { lang, kind, body } — chỉ tiếng Anh, giữ 6 bản gần nhất
+  const waiters = new Set();
+  let prev = null;          // trạng thái CC trước khi bật thuyết minh: { videoId, on, track }
+
+  const store = (url, xhr) => {
+    const u = new URL(url, location.href);
+    const lang = u.searchParams.get('lang') || '';
+    if (!/^en\b/i.test(lang) || u.searchParams.get('tlang')) return;
+    let body = '';
+    if (!xhr.responseType || xhr.responseType === 'text') body = xhr.responseText;
+    else if (xhr.responseType === 'json') body = JSON.stringify(xhr.response);
+    else if (xhr.responseType === 'arraybuffer') body = new TextDecoder().decode(xhr.response);
+    if (!body || body.length < 20 || body.length > MAX || body[0] !== '{') return;
+    const kind = u.searchParams.get('kind') === 'asr' ? 'asr' : 'manual';
+    const key = `${u.searchParams.get('v')}|${kind}`;
+    bodies.delete(key);
+    bodies.set(key, { lang, kind, body });
+    while (bodies.size > 6) bodies.delete(bodies.keys().next().value);
+    for (const f of [...waiters]) f();
+  };
+  const open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    if (String(url).includes('/api/timedtext')) {
+      this.addEventListener('load', () => { try { store(String(url), this); } catch (e) { /* bỏ qua */ } });
+    }
+    return open.apply(this, arguments);
+  };
+
+  const player = () => document.getElementById('movie_player');
+  const reply = (o) => document.dispatchEvent(new CustomEvent('vl-dub-data', { detail: JSON.stringify(o) }));
+  const waitFor = (test, ms) => new Promise((resolve) => {
+    const done = (v) => { waiters.delete(check); clearInterval(timer); clearTimeout(end); resolve(v); };
+    const check = () => { let v = null; try { v = test(); } catch (e) { v = null; } if (v) done(v); };
+    const timer = setInterval(check, 200);
+    const end = setTimeout(() => done(null), ms);
+    waiters.add(check);
+    check();
+  });
+
+  async function load(videoId) {
+    const resp = await waitFor(() => {
+      const r = player().getPlayerResponse();
+      return r && r.videoDetails && r.videoDetails.videoId === videoId ? r : null;
+    }, 6000);
+    const p = player();
+    if (!resp || !p) return reply({ videoId, status: 'timeout' });
+    const info = {
+      videoId, title: String(resp.videoDetails.title || ''), channel: String(resp.videoDetails.author || ''),
+      live: !!(resp.videoDetails.isLive || (resp.playabilityStatus && resp.playabilityStatus.liveStreamability))
+    };
+    const list = ((resp.captions || {}).playerCaptionsTracklistRenderer || {}).captionTracks || [];
+    if (!list.length) return reply({ ...info, status: 'no-captions' });
+    const en = list.filter((t) => /^en\b/i.test(t.languageCode || ''));
+    const track = en.find((t) => t.kind !== 'asr') || en[0];
+    if (!track) return reply({ ...info, status: 'no-english' });
+
+    const kind = track.kind === 'asr' ? 'asr' : 'manual';
+    const got = () => bodies.get(`${videoId}|${kind}`);
+    let cur = null;
+    try { cur = p.getOption('captions', 'track'); } catch (e) { /* mô-đun phụ đề chưa nạp */ }
+    if (!prev || prev.videoId !== videoId) {
+      prev = { videoId, on: !!(p.isSubtitlesOn && p.isSubtitlesOn()), track: cur && cur.languageCode ? cur : null };
+    }
+    const show = () => {
+      try { p.loadModule('captions'); } catch (e) { /* bỏ qua */ }
+      try { if (p.isSubtitlesOn && !p.isSubtitlesOn()) p.toggleSubtitlesOn(); } catch (e) { /* bỏ qua */ }
+      try { p.setOption('captions', 'track', { languageCode: track.languageCode, kind: track.kind || '', vss_id: track.vssId }); } catch (e) { /* bỏ qua */ }
+    };
+    show();
+    let hit = await waitFor(got, 3500);
+    if (!hit) {
+      // Trình phát có thể đã tải phụ đề trước khi móc kịp gắn: tắt rồi bật lại để nó tải lần nữa
+      try { p.unloadModule('captions'); } catch (e) { /* bỏ qua */ }
+      await new Promise((r) => setTimeout(r, 300));
+      show();
+      hit = await waitFor(got, 4500);
+    }
+    reply(hit ? { ...info, status: 'ok', kind, body: hit.body } : { ...info, status: 'timeout' });
+  }
+
+  function restoreCc() {
+    const p = player(), was = prev;
+    prev = null;
+    if (!p || !was) return;
+    try {
+      if (!was.on) { if (p.isSubtitlesOn && p.isSubtitlesOn()) p.toggleSubtitles(); }
+      else if (was.track) p.setOption('captions', 'track', was.track);
+    } catch (e) { /* bỏ qua */ }
+  }
+
+  document.addEventListener('vl-dub-cmd', (e) => {
+    let m = null;
+    try { m = JSON.parse(e.detail); } catch (err) { return; }
+    if (!m) return;
+    if (m.cmd === 'load' && /^[\w-]{6,20}$/.test(m.videoId)) load(m.videoId).catch(() => reply({ videoId: m.videoId, status: 'timeout' }));
+    else if (m.cmd === 'restoreCc') restoreCc();
+  });
+})();

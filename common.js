@@ -31,6 +31,9 @@ var VL = (() => {
     quickSource: 'mt',              // Alt+W: 'mt' = Microsoft/Google trước; 'ai' = AI của bạn trước (hiểu ngữ cảnh)
     pageTrMode: 'a',                // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
     pageTrMaxBlocks: 300,           // Dịch trang: trần số khối dịch mỗi lần bật
+    dubVoice: 'edge-female',        // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh
+    dubOrigVolume: 15,              // Thuyết minh: % âm lượng tiếng gốc (0–50)
+    dubMaxRate: 1.4,                // Thuyết minh: tốc độ đọc tối đa (1–1.8)
     deepgramVoice: 'aura-2-thalia-en' // Giọng Deepgram Aura đọc câu ở popover soi câu
   };
 
@@ -108,6 +111,10 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = 'natural';
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = 'altdblclick';
     if (out.quickSource !== 'ai') out.quickSource = 'mt';
+    if (out.dubVoice !== 'edge-male') out.dubVoice = 'edge-female';
+    const num = (v, lo, hi, def) => (v !== '' && v != null && Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : def);
+    out.dubOrigVolume = num(out.dubOrigVolume, 0, 50, 15);
+    out.dubMaxRate = num(out.dubMaxRate, 1, 1.8, 1.4);
     return out;
   }
 
@@ -506,10 +513,28 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
   }
   const speakerIcon = (size) => icon('speaker', size);
 
+  /** Giọng tiếng Việt của trình duyệt theo cài đặt thuyết minh; null nếu trình duyệt không có (vd Chrome) */
+  function viVoice(pref, wait = 3000) {
+    const pick = () => {
+      const list = speechSynthesis.getVoices().filter((v) => /^vi\b/i.test(v.lang || ''));
+      const want = pref === 'edge-male' ? /nam\s*minh/i : /ho[aà]i\s*my/i;
+      return list.find((v) => want.test(v.name)) || list[0] || null;
+    };
+    return new Promise((resolve) => {
+      const t0 = Date.now();
+      const step = () => {
+        const v = pick();
+        if (v || Date.now() - t0 > wait) return resolve(v);
+        setTimeout(step, 150);
+      };
+      step();
+    });
+  }
+
   return {
     DEFAULT_SETTINGS, DEFAULT_MODES, MODE_LABELS, EXTRA_FIELDS, LLM_FORMATS, LLM_PRESETS, llmName, normSettings,
     TRANSLATE_STYLES, DEFAULT_TRANSLATE_TEMPLATE, translateTemplate, TRANSLATE_TRIGGERS,
     fold, norm, meanings, check, normEn, checkEn, findInSentence, mask, clean, cleanText, key, uid, newWord, getAll,
-    pronFor, ipaToVi, makeSpeaker, icon, speakerIcon, TABLE_COLS, COL_LABELS, parseWordTable, csvCell
+    pronFor, ipaToVi, makeSpeaker, viVoice, icon, speakerIcon, TABLE_COLS, COL_LABELS, parseWordTable, csvCell
   };
 })();

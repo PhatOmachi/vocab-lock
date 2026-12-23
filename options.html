@@ -228,6 +228,32 @@
 
           <div class="ai-card">
             <div class="head">
+              <div class="logo"><span data-icon="speaker"></span></div>
+              <div><div class="h3">Thuyết minh YouTube</div><div class="small subtlest">Bấm nút <b>VI</b> trên thanh điều khiển của video có phụ đề tiếng Anh: AI dịch lời thoại, giọng Việt của Edge đọc đè lên tiếng gốc</div></div>
+              <span class="lz" id="dubStatus">Đang kiểm tra</span>
+            </div>
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="dubVoice">Giọng đọc</label>
+              <div class="keyrow">
+                <div class="tf"><select id="dubVoice"><option value="edge-female">Hoài My (nữ)</option><option value="edge-male">Nam Minh (nam)</option></select></div>
+                <button class="btn" id="dubTry" type="button">Nghe thử</button>
+              </div>
+              <div class="imsg" id="dubMsg"></div>
+            </div>
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="dubOrigVolume">Âm lượng tiếng gốc</label>
+              <div class="tf"><select id="dubOrigVolume"><option value="0">Tắt hẳn</option><option value="8">8%</option><option value="15">15% (mặc định)</option><option value="25">25%</option><option value="40">40%</option></select></div>
+            </div>
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="dubMaxRate">Đọc nhanh tối đa</label>
+              <div class="tf"><select id="dubMaxRate"><option value="1.2">1.2 lần</option><option value="1.4">1.4 lần (mặc định)</option><option value="1.6">1.6 lần</option><option value="1.8">1.8 lần</option></select></div>
+              <div class="helper">Người nói nhanh thì giọng Việt tự tăng tốc tới mức này; vẫn không kịp thì video chậm lại một chút.</div>
+            </div>
+            <div class="small subtlest">Khi bật, lời thoại và tên video được gửi tới AI bạn đã cấu hình, bản dịch được gửi tới Microsoft để tạo giọng. Bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn token.</div>
+          </div>
+
+          <div class="ai-card">
+            <div class="head">
               <div class="logo"><span data-icon="book"></span></div>
               <div><div class="h3">Microsoft Translator</div><div class="small subtlest">Dịch nhanh Alt + W: nhanh, nhiều nghĩa theo độ phổ biến, không tốn token AI</div></div>
               <span class="lz" id="mStatus">Chưa cấu hình</span>

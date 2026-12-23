@@ -345,6 +345,7 @@ function fillSettingsForm() {
   $('#sNoThink').checked = s.aiNoThink !== false;
   $('#sVoice').checked = !!s.voiceAnswer;
   $('#dgVoice').value = s.deepgramVoice || 'aura-2-thalia-en';
+  for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate']) $('#' + id).value = String(s[id]);
   $('#tStyle').value = s.translateStyle || 'natural';
   $('#tTrigger').value = s.translateTrigger || 'altdblclick';
   // Ô đang gõ thì không ghi đè để con trỏ khỏi nhảy
@@ -383,6 +384,9 @@ async function saveSettings(patch = {}) {
     aiNoThink: $('#sNoThink').checked,
     voiceAnswer: $('#sVoice').checked,
     deepgramVoice: $('#dgVoice').value || 'aura-2-thalia-en',
+    dubVoice: $('#dubVoice').value || base.dubVoice,
+    dubOrigVolume: $('#dubOrigVolume').value || base.dubOrigVolume,
+    dubMaxRate: $('#dubMaxRate').value || base.dubMaxRate,
     translateStyle: $('#tStyle').value || 'natural',
     translateTrigger: $('#tTrigger').value || 'altdblclick',
     translateInstructions: VL.cleanText($('#tInstr').value, 1000),
@@ -467,7 +471,7 @@ for (const [id, tr] of Object.entries(TRANSLATE_TRIGGERS)) {
 }
 
 // Dropdown kiểu Atlassian thay cho select / datalist mặc định của trình duyệt
-for (const id of ['lPreset', 'lFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger']) UISelect.enhance($('#' + id));
+for (const id of ['lPreset', 'lFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate']) UISelect.enhance($('#' + id));
 const modelCombo = UISelect.combobox($('#lModel'), {
   getItems: () => [...$('#lModels').options].map((o) => ({ value: o.value, label: o.value, desc: o.label && o.label !== o.value ? o.label : '' })),
   emptyText: 'Chưa có danh sách — bấm “Tải danh sách” để lấy các model đang có.'
@@ -748,6 +752,27 @@ const saveTranslateText = () => {
 };
 for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', saveTranslateText);
 for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tQuickAi', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
+
+/* ---------- Thuyết minh YouTube ---------- */
+for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate']) $('#' + id).addEventListener('change', () => saveSettings());
+VL.viVoice('edge-female').then((v) => {
+  setStatus('#dubStatus', v ? 'ok' : 'none');
+  $('#dubStatus').textContent = v ? 'Sẵn sàng' : 'Không có giọng Việt';
+  if (!v) { $('#dubTry').disabled = true; setMsg($('#dubMsg'), 'info', 'Trình duyệt này không có giọng đọc tiếng Việt. Hãy dùng Microsoft Edge.'); }
+});
+let dubUtt = null; // giữ tham chiếu để trình duyệt không dọn mất khi đang đọc
+$('#dubTry').addEventListener('click', async () => {
+  const v = await VL.viVoice($('#dubVoice').value);
+  if (!v) return;
+  speechSynthesis.cancel();
+  dubUtt = new SpeechSynthesisUtterance('Chào bạn, mình sẽ thuyết minh video cho bạn. Năm 2026, các model AI viết code nhanh hơn 30% so với năm ngoái.');
+  dubUtt.voice = v;
+  dubUtt.lang = 'vi-VN';
+  setMsg($('#dubMsg'), 'info', 'Đang đọc thử…', true);
+  dubUtt.onend = () => setMsg($('#dubMsg'), '', '');
+  dubUtt.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') setMsg($('#dubMsg'), 'error', 'Không đọc được, kiểm tra mạng rồi thử lại.'); };
+  speechSynthesis.speak(dubUtt);
+});
 
 $('#tUseDefault').addEventListener('click', () => {
   $('#tTemplate').value = VL.DEFAULT_TRANSLATE_TEMPLATE || '';

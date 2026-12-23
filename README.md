@@ -140,6 +140,25 @@ Giới hạn: không dịch trong iframe; mỗi lần bật dịch tối đa **3
 
 **Quyền riêng tư:** chỉ khi bạn bật tính năng, chữ của phần nội dung chính mới được gửi tới **nhà cung cấp AI bạn đã cấu hình** (cùng nơi với các tính năng AI khác), không gửi đi đâu khác.
 
+### Thuyết minh tiếng Việt cho YouTube
+
+Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nhỏ lại phía sau. **Chỉ chạy trên Microsoft Edge** (Chrome không có sẵn giọng Việt) và cần cấu hình **Mô hình AI**.
+
+1. Mở video trên `youtube.com`, bấm nút **VI** (bong bóng thoại) cạnh nút CC trên thanh điều khiển.
+2. Phụ đề tiếng Anh gốc của YouTube tự bật lên. AI của bạn dịch lời thoại thành văn nói, giọng Edge đọc khớp theo hình.
+3. Bấm **VI** lần nữa để tắt: âm lượng, tốc độ và phụ đề trở về như cũ. Chuyển sang video khác cũng tự tắt.
+
+Nên biết:
+
+- Người nói nhanh thì giọng Việt tự đọc nhanh hơn (tối đa 1,4 lần), vẫn không kịp thì video chậm lại một chút.
+- AI dịch trước khoảng 90 giây. Lúc mới bật hoặc vừa tua có thể phải chờ vài giây; quá 8 giây thì video phát tiếng gốc trước, có bản dịch thì đọc tiếp.
+- Bản dịch của 10 video gần nhất được lưu trên máy, xem lại không tốn token.
+- Video cần có phụ đề tiếng Anh (do kênh làm hoặc YouTube tự tạo). Chưa hỗ trợ livestream, Shorts, video nhúng ở trang khác.
+
+Chọn giọng (Hoài My / Nam Minh), âm lượng tiếng gốc và tốc độ đọc tối đa ở **Quản lý → AI & giọng nói → Thuyết minh YouTube**, có nút **Nghe thử**.
+
+**Quyền riêng tư:** chỉ khi bạn bật thuyết minh, lời thoại và tên video, tên kênh mới được gửi tới nhà cung cấp AI bạn đã cấu hình; bản dịch được gửi tới Microsoft để tạo giọng đọc.
+
 ### Phím tắt
 
 - **Alt + Q** — dịch đầy đủ chữ đang bôi đen bằng AI.
@@ -207,6 +226,9 @@ Bấm **Dùng mẫu mặc định để sửa** để chép mẫu này vào ô r
 | `manifest.json` | Khai báo extension (Manifest V3) |
 | `background.js` | Lịch hỏi, chọn kiểu câu hỏi, lưu từ, thống kê, phát âm, gọi mô hình AI (3 định dạng API) / Deepgram |
 | `content.js` | Màn hình khóa + hộp lưu từ trên trang (giao diện kiểu Atlassian, shadow DOM) |
+| `dub.js` | Thuyết minh YouTube: nút trên trình phát, lịch đọc, âm lượng, gọi dịch trước |
+| `dub-core.js` | Thuyết minh YouTube: hàm thuần (đọc phụ đề, chia đoạn, tính tốc độ đọc) |
+| `yt-hook.js` | Chạy trong trang YouTube: lấy phụ đề mà trình phát tự tải, bật/trả CC |
 | `offscreen.*` | Trang ẩn: phát audio + thu âm micro (tránh bị CSP/quyền của Facebook chặn) |
 | `common.js` | Hàm dùng chung: chấm đáp án, chuẩn hoá, bộ icon… |
 | `popup.*` | Popup khi bấm icon |
