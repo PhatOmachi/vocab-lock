@@ -1,13 +1,17 @@
 /* Vocab Lock – Thuyết minh tiếng Việt cho YouTube: nút trên trình phát, lịch đọc, âm lượng.
-   Phụ đề Anh (yt-hook.js) -> đoạn đọc (dub-core.js) -> AI dịch (background, 'aiDubBatch') -> giọng vi-VN của Edge. */
+   Phụ đề Anh (yt-hook.js) -> đoạn đọc (dub-core.js) -> AI dịch (background, 'aiDubBatch') -> giọng vi-VN của Edge.
+   Video không có phụ đề: S.ear (dub-listen.js) nghe tiếng video bằng Deepgram rồi thêm dần đoạn đọc vào S.units. */
 (() => {
   if (window.top !== window || window.__vlDub) return;
   window.__vlDub = true;
 
   const AHEAD = 90;          // dịch trước bao nhiêu giây
   const HOLD_MAX = 8000;     // giữ hình chờ bản dịch tối đa (ms)
+  const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ Deepgram nghe
+  const HOLD_TEXT = { translate: 'Đang dịch…', listen: 'Đang nghe video…', speech: '' };
   const LATE_MAX = 2;        // giọng trễ hình quá số giây này thì giữ hình
   const LABEL = 'Thuyết minh tiếng Việt (Vocab Lock)';
+  const NOT_ENGLISH = 'Video này không nói tiếng Anh nên chưa thuyết minh được.';
 
   let S = null;              // phiên đang chạy
   let btn = null, host = null, note = null, noteTimer = 0;
@@ -18,6 +22,10 @@
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
   const hookCmd = (o) => document.dispatchEvent(new CustomEvent('vl-dub-cmd', { detail: JSON.stringify(o) }));
   const nowMs = () => S.v.currentTime * 1000;
+  const bg = (m) => new Promise((resolve) => {
+    try { chrome.runtime.sendMessage(m, (r) => { void chrome.runtime.lastError; resolve(r || {}); }); } catch (e) { resolve({}); }
+  });
+  const openAiPage = () => { bg({ type: 'openOptions', page: 'ai' }); say(''); };
 
   /* ---------- nút + dòng trạng thái ---------- */
 
@@ -79,8 +87,8 @@
     paintButton();
   }
 
-  /** Dòng trạng thái góc trên trái trình phát. text rỗng = ẩn. */
-  function say(text, { ms = 0, settings = false } = {}) {
+  /** Dòng trạng thái góc trên trái trình phát. text rỗng = ẩn. buttons: [[nhãn, hàm]] */
+  function say(text, { ms = 0, settings = false, buttons = settings ? [['Mở cài đặt AI', openAiPage]] : [] } = {}) {
     clearTimeout(noteTimer);
     if (!text) { if (host) host.style.display = 'none'; return; }
     const p = player();
@@ -95,12 +103,12 @@
     }
     if (host.parentNode !== p) p.append(host);
     note.replaceChildren(el('span', '', text));
-    if (settings) {
-      const b = el('button', 'font:inherit;color:#0f0f0f;background:#fff;border:0;border-radius:16px;padding:5px 12px;cursor:pointer;white-space:nowrap', 'Mở cài đặt AI');
+    buttons.forEach(([label, fn], i) => {
+      const b = el('button', `font:inherit;border:0;border-radius:16px;padding:5px 12px;cursor:pointer;white-space:nowrap;${i ? 'color:#fff;background:rgba(255,255,255,.18)' : 'color:#0f0f0f;background:#fff'}`, label);
       b.type = 'button';
-      b.addEventListener('click', () => { try { chrome.runtime.sendMessage({ type: 'openOptions', page: 'ai' }); } catch (e) { /* bỏ qua */ } say(''); });
+      b.addEventListener('click', fn);
       note.append(b);
-    }
+    });
     host.style.display = 'block';
     if (ms) noteTimer = setTimeout(() => say(''), ms);
   }
@@ -121,6 +129,8 @@
     });
   }
 
+  const ask = (text, yes, no) => new Promise((resolve) => say(text, { buttons: [[yes, () => { say(''); resolve(true); }], [no, () => resolve(false)]] }));
+
   function failWith(text, opts) {
     stop();
     say(text, { ms: 9000, ...opts });
@@ -130,7 +140,7 @@
     const v = $('#movie_player video'), vid = videoId();
     if (!v || !vid || S) return;
     const me = S = {
-      vid, v, ready: false, units: [], vi: new Map(), asked: new Set(), retried: new Set(), dead: new Set(), streams: new Set(),
+      vid, v, ear: null, cues: null, ready: false, units: [], vi: new Map(), asked: new Set(), retried: new Set(), dead: new Set(), streams: new Set(),
       next: 0, cur: null, hold: '', holdAt: 0, open: false, ad: false, locked: false, first: true, noHold: false, selfPlay: false,
       base: v.volume, setVol: v.volume, rate: v.playbackRate, setRate: v.playbackRate,
       cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, timer: 0
@@ -148,10 +158,31 @@
     if (S !== me) return;
     if (!voice) return failWith('Trình duyệt này không có giọng đọc tiếng Việt. Hãy mở video bằng Microsoft Edge.');
     if (cap.live) return failWith('Chưa hỗ trợ thuyết minh cho video phát trực tiếp.');
-    if (cap.status === 'no-captions' || cap.status === 'no-english') return failWith('Video này chưa có phụ đề tiếng Anh nên chưa thuyết minh được.');
-    if (cap.status !== 'ok') return failWith('Không lấy được phụ đề. Tải lại trang rồi thử lại nhé.');
-    me.units = VLDUB.buildUnits(VLDUB.parseJson3(cap.body));
-    if (!me.units.length) return failWith('Phụ đề của video này không có lời thoại để đọc.');
+    if (cap.status === 'no-english' && cap.asr) return failWith(NOT_ENGLISH);
+    if (cap.status === 'no-captions' || cap.status === 'no-english') {
+      if (!d.caps.deepgram) return failWith('Video này không có phụ đề tiếng Anh. Nhập key Deepgram thì Vocab Lock nghe được tiếng của video.', { settings: true });
+      const heard = await bg({ type: 'dubHeard', videoId: vid });
+      if (S !== me) return;
+      const saved = heard.regions || [];
+      if (!saved.length && !(await ask('Video này không có phụ đề tiếng Anh. Cho Deepgram nghe tiếng video để dịch? Khoảng 0,3 USD cho mỗi giờ video, trừ vào tài khoản Deepgram của bạn.', 'Nghe video', 'Thôi'))) {
+        if (S === me) stop();
+        return;
+      }
+      if (S !== me) return;
+      me.ear = VLEAR.create({
+        videoId: vid, v, saved,
+        onUnits: (units) => { if (S === me) grow(units); },
+        onFail: (code, error) => {
+          if (S !== me) return;
+          if (code === 'not-english') failWith(NOT_ENGLISH);
+          else failWith(error || 'Không nghe được tiếng của video.', { settings: code === 'auth' || code === 'no-key' || code === 'credit' });
+        }
+      });
+    } else {
+      if (cap.status !== 'ok') return failWith('Không lấy được phụ đề. Tải lại trang rồi thử lại nhé.');
+      me.units = VLDUB.buildUnits(VLDUB.parseJson3(cap.body));
+      if (!me.units.length) return failWith('Phụ đề của video này không có lời thoại để đọc.');
+    }
 
     me.voice = voice;
     me.title = String(cap.title || '').slice(0, 200);
@@ -173,6 +204,8 @@
     S = null;
     clearInterval(me.timer);
     for (const st of me.streams) st.drop();
+    if (me.ear) me.ear.stop();
+    clearCues(me);
     for (const [type, fn] of Object.entries(ON)) me.v.removeEventListener(type, fn);
     try {
       if (Math.abs(me.v.playbackRate - me.setRate) < 0.005) me.v.playbackRate = me.rate;
@@ -182,6 +215,57 @@
     hookCmd({ cmd: 'restoreCc' });
     say('');
     paintButton();
+  }
+
+  /* ---------- video không có phụ đề: lời nghe được thêm dần ---------- */
+
+  /** Danh sách đoạn vừa dài ra: giữ nguyên vị trí đang đọc */
+  function grow(units) {
+    const mark = S.next ? S.units[S.next - 1].s : -1;
+    S.units = units;
+    const i = units.findIndex((u) => u.s > mark);
+    S.next = i < 0 ? units.length : i;
+    showCues();
+  }
+
+  /** Edge không tự xuống dòng phụ đề trong trình phát YouTube: ngắt ở khoảng trắng gần giữa nhất */
+  function twoLines(t) {
+    if (t.length <= 44) return t;
+    const mid = t.length / 2, l = t.lastIndexOf(' ', mid), r = t.indexOf(' ', mid);
+    const k = l < 0 || (r >= 0 && r - mid < mid - l) ? r : l;
+    return k < 0 ? t : `${t.slice(0, k)}\n${t.slice(k + 1)}`;
+  }
+
+  const cueTracks = new WeakMap(); // mỗi thẻ video chỉ thêm được, không gỡ được track, nên dùng lại
+  /** Phụ đề tiếng Anh từ lời nghe được, vì YouTube không có sẵn cho video này */
+  function showCues() {
+    if (!S.cues) {
+      const tr = cueTracks.get(S.v) || S.v.addTextTrack('captions', 'English (Vocab Lock)', 'en');
+      cueTracks.set(S.v, tr);
+      tr.mode = 'showing';
+      if (!$('#vl-dub-cue')) {
+        const css = el('style', '', '#movie_player video::cue{background:rgba(8,8,8,.75);color:#fff}');
+        css.id = 'vl-dub-cue';
+        document.head.append(css);
+      }
+      S.cues = { tr, done: new Set() };
+    }
+    for (const u of S.units) {
+      if (S.cues.done.has(u.id)) continue;
+      S.cues.done.add(u.id);
+      for (const c of VLDUB.toCues(u)) {
+        const text = twoLines(c.text), q = new VTTCue(c.s, c.e, text);
+        Object.assign(q, { snapToLines: false, line: text.includes('\n') ? 73 : 79 }); // % chiều cao, chừa chỗ cho thanh điều khiển
+        S.cues.tr.addCue(q);
+      }
+    }
+  }
+  function clearCues(me) {
+    if (!me.cues) return;
+    const { tr } = me.cues;
+    tr.mode = 'hidden';
+    for (const c of [...(tr.cues || [])]) tr.removeCue(c);
+    tr.mode = 'disabled';
   }
 
   /* ---------- âm lượng, tốc độ, giữ hình ---------- */
@@ -198,7 +282,14 @@
     S.holdAt = Date.now();
     S.selfPlay = false;
     S.v.pause();
-    if (why === 'translate') say('Đang dịch…');
+    if (HOLD_TEXT[why]) say(HOLD_TEXT[why]);
+  }
+  /** Chưa có gì để đọc ở chỗ này: giữ hình chờ, lâu quá thì phát tiếng gốc */
+  function wait(why) {
+    if (S.open) return;
+    if (!S.hold) return hold(why);
+    if (S.hold !== why) { S.hold = why; say(HOLD_TEXT[why]); }
+    if (Date.now() - S.holdAt > (S.ear ? HOLD_MAX_EAR : HOLD_MAX)) { S.hold = ''; openOriginal(); playOn(); }
   }
   /** Tự phát tiếp: đánh dấu để sự kiện 'play' không bị hiểu là người xem bấm (sẽ làm nhảy mất đoạn) */
   function playOn() {
@@ -218,7 +309,7 @@
       if (!S || S.ad) return;
       if (S.selfPlay) { S.selfPlay = false; return; }
       if (S.hold) { // người xem tự bấm phát trong lúc mình giữ hình: tôn trọng, không giữ nữa
-        if (S.hold === 'translate') openOriginal();
+        if (S.hold !== 'speech') openOriginal();
         S.hold = '';
         S.noHold = true;
         return;
@@ -275,9 +366,10 @@
     if (S.locked) return;
     if (S.v.paused && !S.hold) return;
     if (S.v.seeking) return;
+    const t = nowMs(), me = S;
+    if (S.ear && !S.v.muted) { S.ear.step(t); if (S !== me) return; }
     pump();
 
-    const t = nowMs();
     if (S.cur) {
       const nx = S.units[S.next];
       if (nx && !S.hold && !S.noHold && t > nx.s + LATE_MAX * 1000 * S.rate) hold('speech');
@@ -285,15 +377,19 @@
     }
     if (S.hold === 'speech') release();
     const u = S.units[S.next];
+    if (S.ear && !S.v.muted && !(u && u.s <= t) && !S.ear.ready(t)) {
+      if (S.ear.dry > 20000) return failWith('Không lấy được tiếng của video này. Tải lại trang rồi thử lại nhé.');
+      return wait('listen');
+    }
     if (!u) { if (S.hold) release(); return; }
-    if (t < u.s - Math.min(1, S.lag) * 1000 * S.rate) return; // gọi sớm để bù lúc Edge tải giọng
+    if (S.hold && !S.v.muted && !S.vi.has(u.id) && !S.dead.has(u.id) && u.s - t < 4000) return wait('translate'); // sắp phải chờ dịch, giữ luôn cho khỏi giật
+    if (t < u.s - Math.min(1, S.lag) * 1000 * S.rate) { if (S.hold) release(); return; } // gọi sớm để bù lúc Edge tải giọng
     if (S.v.muted) { if (S.hold) release(); if (t > u.s) S.next++; return; }
     if (S.dead.has(u.id)) { S.next++; return; } // không dịch được đoạn này: để tiếng gốc chạy qua
     const vi = S.vi.get(u.id);
     if (!vi) {
       if (S.open) { if (t > u.s + u.d * 500) S.next++; return; }
-      if (!S.hold && t >= u.s - 60) hold('translate');
-      else if (S.hold === 'translate' && Date.now() - S.holdAt > HOLD_MAX) { S.hold = ''; openOriginal(); playOn(); }
+      if (S.hold || t >= u.s - 60) wait('translate');
       return;
     }
     if (S.open) { S.open = false; duck(); say(''); }
@@ -304,7 +400,7 @@
   /* ---------- đọc ---------- */
 
   function speak(u, vi, t, tries = 0) {
-    S.next = u.id; // id bắt đầu từ 1 nên cũng là chỉ số của đoạn kế
+    S.next = S.units.indexOf(u) + 1;
     const nx = S.units[S.next], rate = S.rate;
     const win = ((nx ? nx.s : u.s + u.d * 1000) - u.s) / 1000;
     const plan = VLDUB.planSpeech({ vi, win, rate, late: (t - u.s) / 1000 / rate, cps: S.cps, maxRate: S.cfg.dubMaxRate });
@@ -390,7 +486,7 @@
       else if (todo.length) break; // giữ các đoạn trong một lô liền nhau
     }
     // Gom cho đủ lô để đỡ gọi lắt nhắt, trừ khi sắp cần tới
-    if (!todo.length || (!S.first && todo.length < 6 && todo[todo.length - 1].id < S.units.length && todo[0].s - nowMs() > 45000)) return;
+    if (!todo.length || (!S.first && todo.length < 6 && todo[todo.length - 1] !== S.units[S.units.length - 1] && todo[0].s - nowMs() > 45000)) return;
     S.first = false;
     runBatch(todo);
   }
@@ -431,7 +527,7 @@
     };
     for (const u of units) me.asked.add(u.id);
     me.streams.add(st);
-    const prev = me.units.slice(Math.max(0, units[0].id - 4), units[0].id - 1)
+    const prev = me.units.slice(Math.max(0, me.units.indexOf(units[0]) - 3), me.units.indexOf(units[0]))
       .filter((u) => me.vi.has(u.id)).map((u) => ({ en: u.en, vi: me.vi.get(u.id) }));
     try {
       st.port = chrome.runtime.connect({ name: 'vl-ai-stream' });
@@ -454,7 +550,7 @@
       if (area !== 'local' || !S) return;
       if (c.pendingQuiz) {
         S.locked = !!c.pendingQuiz.newValue;
-        if (S.locked) { const u = S.cur && S.cur.u; cancelSpeech(); if (u) S.next = u.id - 1; } else if (S.hold) release();
+        if (S.locked) { const u = S.cur && S.cur.u; cancelSpeech(); if (u) S.next = S.units.indexOf(u); } else if (S.hold) release();
       }
       if (c.settings) {
         S.cfg = VL.normSettings(c.settings.newValue);

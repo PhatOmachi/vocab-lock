@@ -152,12 +152,17 @@ Nên biết:
 
 - Người nói nhanh thì giọng Việt tự đọc nhanh hơn (tối đa 1,4 lần), vẫn không kịp thì video chậm lại một chút.
 - AI dịch trước khoảng 90 giây. Lúc mới bật hoặc vừa tua có thể phải chờ vài giây; quá 8 giây thì video phát tiếng gốc trước, có bản dịch thì đọc tiếp.
-- Bản dịch của 10 video gần nhất được lưu trên máy, xem lại không tốn token.
-- Video cần có phụ đề tiếng Anh (do kênh làm hoặc YouTube tự tạo). Chưa hỗ trợ livestream, Shorts, video nhúng ở trang khác.
+- Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy, xem lại không tốn token hay tiền nghe.
+- Chỉ dùng cho video nói tiếng Anh. Chưa hỗ trợ livestream, Shorts, video nhúng ở trang khác.
+
+**Video không có phụ đề** (hay gặp ở video mới đăng): cần thêm key **Deepgram**. Bấm **VI**, Vocab Lock hỏi trước, chọn **Nghe video** thì Deepgram mới nghe tiếng của video. Phụ đề tiếng Anh từ lời nghe được cũng hiện lên màn hình.
+
+- Tốn khoảng 0,3 USD cho mỗi giờ video, trừ vào tài khoản Deepgram của bạn. Chỉ nghe trước chỗ đang xem 1–2 phút, dừng video hoặc tắt tiếng thì ngưng nghe.
+- Phần tiếng dùng để nghe là phần trình phát YouTube đã tải sẵn, không lưu thành file.
 
 Chọn giọng (Hoài My / Nam Minh), âm lượng tiếng gốc và tốc độ đọc tối đa ở **Quản lý → AI & giọng nói → Thuyết minh YouTube**, có nút **Nghe thử**.
 
-**Quyền riêng tư:** chỉ khi bạn bật thuyết minh, lời thoại và tên video, tên kênh mới được gửi tới nhà cung cấp AI bạn đã cấu hình; bản dịch được gửi tới Microsoft để tạo giọng đọc.
+**Quyền riêng tư:** chỉ khi bạn bật thuyết minh, lời thoại và tên video, tên kênh mới được gửi tới nhà cung cấp AI bạn đã cấu hình; bản dịch được gửi tới Microsoft để tạo giọng đọc. Với video không có phụ đề, tiếng của video chỉ được gửi tới Deepgram sau khi bạn chọn **Nghe video**.
 
 ### Phím tắt
 
@@ -228,7 +233,9 @@ Bấm **Dùng mẫu mặc định để sửa** để chép mẫu này vào ô r
 | `content.js` | Màn hình khóa + hộp lưu từ trên trang (giao diện kiểu Atlassian, shadow DOM) |
 | `dub.js` | Thuyết minh YouTube: nút trên trình phát, lịch đọc, âm lượng, gọi dịch trước |
 | `dub-core.js` | Thuyết minh YouTube: hàm thuần (đọc phụ đề, chia đoạn, tính tốc độ đọc) |
-| `yt-hook.js` | Chạy trong trang YouTube: lấy phụ đề mà trình phát tự tải, bật/trả CC |
+| `dub-listen.js` | Thuyết minh video không có phụ đề: nghe trước từng khúc tiếng bằng Deepgram |
+| `dub-audio.js` | Hàm thuần xử lý tiếng: tách khúc WebM/MP4, tìm chỗ lặng để cắt, đóng gói WAV |
+| `yt-hook.js` | Chạy trong trang YouTube: lấy phụ đề và phần tiếng mà trình phát tự tải, bật/trả CC |
 | `offscreen.*` | Trang ẩn: phát audio + thu âm micro (tránh bị CSP/quyền của Facebook chặn) |
 | `common.js` | Hàm dùng chung: chấm đáp án, chuẩn hoá, bộ icon… |
 | `popup.*` | Popup khi bấm icon |

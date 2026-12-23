@@ -1,4 +1,5 @@
-/* Vocab Lock – chạy trong trang YouTube (world MAIN): lấy phụ đề mà trình phát tự tải và bật/tắt CC.
+/* Vocab Lock – chạy trong trang YouTube (world MAIN): lấy phụ đề mà trình phát tự tải và bật/tắt CC;
+   giữ lại phần tiếng trình phát đã nạp sẵn để nghe khi video không có phụ đề (dub-audio.js tách, chỉ nằm trong bộ nhớ của tab).
    YouTube trả thân rỗng nếu tự gọi link phụ đề, nên phải đọc đúng phản hồi mà trình phát nhận được.
    Trao đổi với dub.js bằng CustomEvent trên document, detail là chuỗi JSON. Không giữ logic nào khác ở đây. */
 (() => {
@@ -34,6 +35,63 @@
     return open.apply(this, arguments);
   };
 
+  /* ---------- tiếng của video ---------- */
+  const AUD = typeof VLAUD === 'undefined' ? null : VLAUD;
+  const tracks = [];            // { ms: MediaSource, sb, track } — giữ 3 nguồn gần nhất (video, quảng cáo, video kế)
+  const bySb = new WeakMap();
+  if (AUD && window.MediaSource && window.SourceBuffer) {
+    const add = MediaSource.prototype.addSourceBuffer, append = SourceBuffer.prototype.appendBuffer;
+    const abort = SourceBuffer.prototype.abort, change = SourceBuffer.prototype.changeType;
+    const watch = (ms, sb, mime) => {
+      if (!/^audio\//i.test(mime)) return;
+      const old = bySb.get(sb);
+      if (old) tracks.splice(tracks.indexOf(old), 1);
+      const one = { ms, sb, track: AUD.makeTrack(mime, old ? old.track.pieces : []) };
+      bySb.set(sb, one);
+      tracks.push(one);
+      while (tracks.length > 3) bySb.delete(tracks.shift().sb);
+    };
+    // Luôn gọi hàm gốc và không để lỗi của mình lọt ra ngoài: hỏng phần này thì video vẫn phải phát bình thường
+    MediaSource.prototype.addSourceBuffer = function (mime) {
+      const sb = add.apply(this, arguments);
+      try { watch(this, sb, String(mime)); } catch (e) { /* bỏ qua */ }
+      return sb;
+    };
+    SourceBuffer.prototype.appendBuffer = function (data) {
+      let one = null, copy = null, offset = 0;
+      try {
+        one = bySb.get(this);
+        if (one) {
+          copy = data instanceof ArrayBuffer ? new Uint8Array(data.slice(0)) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+          offset = this.timestampOffset * 1000;
+        }
+      } catch (e) { one = null; }
+      const r = append.apply(this, arguments); // ném lỗi thì không ghi lại mẩu này
+      if (one) try { const v = video(); one.track.push(copy, offset, v ? v.currentTime * 1000 : 0); } catch (e) { one.track.cut(); }
+      return r;
+    };
+    SourceBuffer.prototype.abort = function () {
+      try { const one = bySb.get(this); if (one) one.track.cut(); } catch (e) { /* bỏ qua */ }
+      return abort.apply(this, arguments);
+    };
+    if (change) SourceBuffer.prototype.changeType = function (mime) {
+      const r = change.apply(this, arguments);
+      try { const one = bySb.get(this); if (one) watch(one.ms, this, String(mime)); } catch (e) { /* bỏ qua */ }
+      return r;
+    };
+  }
+  const video = () => document.querySelector('#movie_player video');
+
+  /** Trả đoạn tiếng liền mạch từ mốc from (ms) mà trình phát đã nạp */
+  function audio(m) {
+    const v = video();
+    const one = v && [...tracks].reverse().find((x) => x.ms.readyState !== 'closed' && Math.abs(x.ms.duration - v.duration) < 1);
+    const got = one && one.track.pick(Number(m.from), Number(m.to));
+    const out = { videoId: m.videoId, n: m.n, status: got ? 'ok' : 'none', seen: !!one };
+    if (got) Object.assign(out, { t0: got.t0, t1: got.t1, stop: got.stop, b64: AUD.toB64(got.data) });
+    document.dispatchEvent(new CustomEvent('vl-dub-audio', { detail: JSON.stringify(out) }));
+  }
+
   const player = () => document.getElementById('movie_player');
   const reply = (o) => document.dispatchEvent(new CustomEvent('vl-dub-data', { detail: JSON.stringify(o) }));
   const waitFor = (test, ms) => new Promise((resolve) => {
@@ -60,7 +118,7 @@
     if (!list.length) return reply({ ...info, status: 'no-captions' });
     const en = list.filter((t) => /^en\b/i.test(t.languageCode || ''));
     const track = en.find((t) => t.kind !== 'asr') || en[0];
-    if (!track) return reply({ ...info, status: 'no-english' });
+    if (!track) return reply({ ...info, status: 'no-english', asr: String((list.find((t) => t.kind === 'asr') || {}).languageCode || '') });
 
     const kind = track.kind === 'asr' ? 'asr' : 'manual';
     const got = () => bodies.get(`${videoId}|${kind}`);
@@ -102,5 +160,6 @@
     if (!m) return;
     if (m.cmd === 'load' && /^[\w-]{6,20}$/.test(m.videoId)) load(m.videoId).catch(() => reply({ videoId: m.videoId, status: 'timeout' }));
     else if (m.cmd === 'restoreCc') restoreCc();
+    else if (m.cmd === 'audio') { try { audio(m); } catch (err) { /* dub-listen.js tự hết giờ */ } }
   });
 })();

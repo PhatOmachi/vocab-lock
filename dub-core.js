@@ -47,9 +47,9 @@ var VLDUB = (() => {
   /**
    * Gộp từ thành đoạn đọc. s = mốc bắt đầu (ms), d = số giây tới đoạn kế.
    * Ưu tiên ngắt ở cuối câu; câu dài thì ngắt ở dấu phẩy; không có dấu câu thì ngắt ở chỗ nghỉ dài nhất.
-   * Dài nhất khoảng 13,5 giây.
+   * Dài nhất khoảng 13,5 giây. until (ms): mốc hết lời, dùng tính độ dài đoạn cuối.
    */
-  function buildUnits(words) {
+  function buildUnits(words, until) {
     const list = Array.isArray(words) ? words : [];
     const end = list.map((w, i) => (i + 1 < list.length ? list[i + 1].s : w.s + 1500)); // hết từ i = lúc từ kế bắt đầu
     const stopAt = new Array(list.length + 1).fill(Infinity); // lúc câu chứa từ i kết thúc
@@ -85,11 +85,48 @@ var VLDUB = (() => {
     });
     flush(list.length - 1);
     units.forEach((u, i) => {
-      const next = units[i + 1] ? units[i + 1].s : u.s + 5000;
+      const next = units[i + 1] ? units[i + 1].s : until > u.s ? until : u.s + 5000;
       u.d = Math.max(0.3, (next - u.s) / 1000);
       u.max = Math.min(700, charBudget(u.d - innerStops(u.en) * PAUSE)); // giọng cũng nghỉ sau mỗi câu bên trong
     });
     return units;
+  }
+
+  /**
+   * Lời nghe được dần dần (Deepgram): lấy ra các đoạn đã chắc chắn, phần đuôi chưa trọn câu để lại chờ lời kế.
+   * words: lời chưa chia đoạn; heard: đã nghe tới mốc nào (ms); all: lấy hết, không chờ nữa.
+   * Trả { units, rest }.
+   */
+  function settle(words, heard, all) {
+    if (!words.length) return { units: [], rest: [] };
+    if (all) return { units: buildUnits(words, heard), rest: [] };
+    let k = words.length - 1;
+    while (k >= 0 && !STOP.test(words[k].t)) k--;
+    let n = k + 1;                                       // số từ tới hết câu trọn vẹn cuối cùng
+    const whole = n > 0;
+    if (!whole) { if (heard - words[0].s < 16000) return { units: [], rest: words }; n = words.length; }
+    const units = buildUnits(words.slice(0, n), words[n] ? words[n].s : heard);
+    const last = units[units.length - 1];
+    // Đoạn cuối còn ngắn thì để dành gộp với câu sau; không có dấu câu thì đoạn cuối luôn là phần dở
+    if (!whole || last.d < 4.5) { units.pop(); n -= last.en.split(' ').length; }
+    const rest = words.slice(n);
+    // Sau câu trọn vẹn là một tràng dài không dấu câu: chia tiếp tràng đó
+    if (whole && units.length && rest.length && heard - rest[0].s >= 16000) { const more = settle(rest, heard); return { units: units.concat(more.units), rest: more.rest }; }
+    return { units, rest };
+  }
+
+  /** Chia một đoạn thành các dòng phụ đề ngắn: [{ s, e (giây), text }] */
+  function toCues(u, max = 84) {
+    const lines = [];
+    let cur = '';
+    for (const w of u.en.split(' ')) {
+      if (cur && (cur.length + w.length + 1 > max || (cur.length > max * 0.6 && /[.?!,;:…]$/.test(cur)))) { lines.push(cur); cur = ''; }
+      cur += (cur ? ' ' : '') + w;
+    }
+    if (cur) lines.push(cur);
+    const total = lines.reduce((n, l) => n + l.length, 0) || 1;
+    let at = u.s / 1000;
+    return lines.map((text) => { const s = at; at += (Math.min(u.d, 14) * text.length) / total; return { s, e: at, text }; });
   }
 
   /** Đoạn nên đọc khi đang ở mốc t (ms): đoạn hiện tại nếu mới qua chưa tới một nửa, không thì đoạn kế */
@@ -123,6 +160,6 @@ var VLDUB = (() => {
     return m ? m.index : 0;
   }
 
-  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, locate, innerStops, planSpeech, lastWordAt };
+  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, settle, toCues, locate, innerStops, planSpeech, lastWordAt };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = VLDUB;

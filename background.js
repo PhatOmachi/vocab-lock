@@ -1053,22 +1053,22 @@ async function dubEntry(videoId, sig) {
   return e;
 }
 
-/** Ghi bản dịch của một video, chỉ giữ DUB_KEEP video gần nhất. Lỗi ghi (đầy bộ nhớ) thì xoá bản cũ rồi thử lại 1 lần. */
-function dubSave(videoId, e) {
+/** Ghi dữ liệu của một video, chỉ giữ DUB_KEEP video gần nhất. Lỗi ghi (đầy bộ nhớ) thì xoá bản cũ rồi thử lại 1 lần. */
+function dubStore(videoId, key, value) {
   dubWrite = dubWrite.then(async () => {
-    e.at = Date.now();
     const { dubIndex = [] } = await chrome.storage.local.get('dubIndex');
     let index = [videoId, ...(Array.isArray(dubIndex) ? dubIndex : []).filter((x) => x !== videoId)];
     const write = async (keep) => {
       const drop = index.slice(keep);
       index = index.slice(0, keep);
-      if (drop.length) await chrome.storage.local.remove(drop.map((x) => `dub:${x}`));
-      await chrome.storage.local.set({ [`dub:${videoId}`]: e, dubIndex: index });
+      if (drop.length) await chrome.storage.local.remove(drop.flatMap((x) => [`dub:${x}`, `dubw:${x}`]));
+      await chrome.storage.local.set({ [key]: value(), dubIndex: index });
     };
     try { await write(DUB_KEEP); } catch (err) { await write(2); }
-  }).catch((err) => console.warn('[VL] Không lưu được bản dịch thuyết minh:', err && err.message));
+  }).catch((err) => console.warn('[VL] Không lưu được dữ liệu thuyết minh:', err && err.message));
   return dubWrite;
 }
+const dubSave = (videoId, e) => dubStore(videoId, `dub:${videoId}`, () => { e.at = Date.now(); return e; });
 
 /**
  * Dịch các đoạn lời thoại liên tiếp của một video.
@@ -1143,6 +1143,49 @@ Lines: ${JSON.stringify(todo.map(({ id, max, en }) => ({ id, max, en })))}`,
   } finally {
     if (Object.keys(entry.t).length) dubSave(videoId, entry); // giữ cả những đoạn đã nhận trước khi bị huỷ giữa chừng
   }
+}
+
+/* ---------- Thuyết minh video không có phụ đề: Deepgram nghe từng khúc tiếng ---------- */
+
+/** m: { wav: base64 16 kHz một kênh, detect: dò xem có phải tiếng Anh }. Trả { ok, words: [{ t, s (ms) }], lang, sure } */
+async function dubListen(m) {
+  const { deepgramKey: key, deepgramModel } = await getSecrets();
+  if (!key) throw new AIError('no-key', 'Chưa có key Deepgram.');
+  if (typeof m.wav !== 'string' || !m.wav || m.wav.length > 6e6) throw new AIError('http', 'Khúc tiếng không hợp lệ.');
+  const body = Uint8Array.from(atob(m.wav), (c) => c.charCodeAt(0));
+  const call = (model) => fetchT(`${DEEPGRAM_BASE}listen?model=${encodeURIComponent(model)}&smart_format=true&${m.detect ? 'detect_language=true' : 'language=en'}`, {
+    method: 'POST', headers: { Authorization: 'Token ' + key, 'Content-Type': 'audio/wav' }, body
+  }, 25000);
+  const model = deepgramModel || 'nova-3';
+  let res;
+  try {
+    res = await call(model);
+    if (res.status === 400 && model !== 'nova-2') res = await call('nova-2'); // model người dùng chọn không hỗ trợ
+  } catch (e) {
+    throw new AIError('network', 'Không kết nối được tới Deepgram.');
+  }
+  if (res.status === 401 || res.status === 403) throw new AIError('auth', 'Key Deepgram không hợp lệ hoặc đã bị xoá.');
+  if (res.status === 402) throw new AIError('credit', 'Tài khoản Deepgram đã hết tiền.');
+  if (!res.ok) throw new AIError(res.status === 429 ? 'rate' : 'http', `Deepgram lỗi ${res.status}.`);
+  const ch = (((await res.json()).results || {}).channels || [])[0] || {};
+  const words = (((ch.alternatives || [])[0] || {}).words || [])
+    .map((w) => ({ t: VL.clean(w.punctuated_word || w.word, 80), s: Math.round(Number(w.start) * 1000) }))
+    .filter((w) => w.t && Number.isFinite(w.s))
+    .flatMap((w) => w.t.split(/\s+/).map((t) => ({ t, s: w.s })));
+  return { ok: true, words, lang: String(ch.detected_language || ''), sure: Number(ch.language_confidence) || 0 };
+}
+
+/** Lời đã nghe của một video (để xem lại không phải trả tiền nghe lần nữa): [[từ ms, tới ms, [[s, d, en]...]]...] */
+async function dubHeard(m) {
+  const k = `dubw:${m.videoId}`;
+  const r = /^[\w-]{6,20}$/.test(m.videoId) ? (await chrome.storage.local.get(k))[k] : null;
+  return { ok: true, regions: Array.isArray(r) ? r : [] };
+}
+
+async function dubHeardSave(m) {
+  if (!/^[\w-]{6,20}$/.test(m.videoId) || !Array.isArray(m.regions) || !m.regions.length) return { ok: false };
+  await dubStore(m.videoId, `dubw:${m.videoId}`, () => m.regions.slice(0, 200));
+  return { ok: true };
 }
 
 /** Dịch nhanh CHỈ nghĩa của từ/cụm từ/câu; không style/template/context, phản hồi ngắn để nhanh nhất */
@@ -2094,6 +2137,8 @@ const handlers = {
     return { ok: true };
   },
 
+  dubListen, dubHeard, dubHeardSave,
+
   async recStart(m) {
     const s = await getSecrets();
     if (!s.deepgramKey) return { ok: false, error: 'no-key' };
@@ -2126,7 +2171,7 @@ const handlers = {
 
 // Việc chỉ đọc / gọi mạng thì chạy song song, không chặn việc chấm bài
 const PARALLEL = new Set(['getPron', 'speak', 'speakSentence', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram', 'saveMsTranslator',
-  'aiFill', 'aiGrade', 'aiTranslate', 'aiTranslateBatch', 'pageTrStart', 'aiQuickMeaning', 'aiExplain', 'aiAnalyzeSentence', 'aiOcr', 'openOptions', 'recStart', 'recStop', 'recCancel']);
+  'aiFill', 'aiGrade', 'aiTranslate', 'aiTranslateBatch', 'pageTrStart', 'aiQuickMeaning', 'aiExplain', 'aiAnalyzeSentence', 'aiOcr', 'dubListen', 'dubHeard', 'dubHeardSave', 'openOptions', 'recStart', 'recStop', 'recCancel']);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target === 'vl-offscreen') return false;
