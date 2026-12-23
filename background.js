@@ -310,7 +310,7 @@ async function listModels(c) {
   const arr = Array.isArray(data) ? data : (data.data || data.models || []);
   return arr
     .map((m) => ({ id: m.id || m.name || m.model, label: m.display_name || m.name || m.id }))
-    .filter((m) => m.id && !/embed|whisper|tts|dall-e|moderation|transcri|realtime|image|rerank/i.test(m.id));
+    .filter((m) => m.id && !/embed|whisper|tts|dall-e|moderation|transcri|realtime|image|rerank|decision/i.test(m.id));
 }
 
 /** Chọn model mặc định cho Gemini: bản Flash mới nhất (nhanh, rẻ, đủ khôn cho việc này) */
@@ -412,6 +412,8 @@ function noThinkParams(c) {
   }
   if (host === 'openrouter.ai') return { reasoning: { effort: 'low' } };
   if (host === 'api.deepseek.com') return { thinking: { type: 'disabled' } };
+  // DeepSeek qua OpenCode: reasoning_effort 'low' vẫn suy nghĩ (đo được 35s mới có dòng đầu, tắt hẳn còn ~3s)
+  if (isOpencode(c) && /deepseek/i.test(model)) return { thinking: { type: 'disabled' } };
   if (host === 'api.groq.com') {
     if (!/qwen|gpt-oss|deepseek/i.test(model)) return {};
     return { reasoning_effort: /gpt-oss/i.test(model) ? 'low' : 'none' };
@@ -508,7 +510,8 @@ async function llmCall(c, prompt, timeout, opts = {}) {
   await loadLlmFallback();
   await loadNoStream();
   const nk = noThinkKey(c);
-  const think = settings.aiNoThink && !noThinkUnsupported.has(nk) ? noThinkParams(c) : {};
+  // opts.think: người dùng bấm "Dịch kỹ hơn" -> để model suy nghĩ theo mặc định của nó
+  const think = settings.aiNoThink && !opts.think && !noThinkUnsupported.has(nk) ? noThinkParams(c) : {};
   const hasThink = Object.keys(think).length > 0;
   // Ảnh gửi kèm prompt (chỉ tính năng OCR dùng); không có ảnh thì body y hệt bản cũ
   const images = Array.isArray(opts.images) ? opts.images.filter((im) => im && im.mime && im.data) : [];
@@ -712,27 +715,40 @@ async function captureRegion(sender, m) {
   const long = Math.max(cw, ch);
   if (long > 1600) { const k = 1600 / long; ow = Math.max(1, Math.round(cw * k)); oh = Math.max(1, Math.round(ch * k)); }
 
-  let buf;
+  const toB64 = async (cv) => {
+    const bytes = new Uint8Array(await (await cv.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  let b64, sq = '';
   try {
     const cv = new OffscreenCanvas(ow, oh);
     cv.getContext('2d').drawImage(bitmap, cx, cy, cw, ch, 0, 0, ow, oh);
-    buf = await (await cv.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer();
+    b64 = await toB64(cv);
+    // Bản gửi cho AI: đệm trắng thành hình vuông — ảnh dài/dẹt làm model đoán lệch vị trí chữ
+    if (ow !== oh) {
+      const side = Math.max(ow, oh), sc = new OffscreenCanvas(side, side), g = sc.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, side, side);
+      g.drawImage(cv, 0, 0);
+      sq = await toB64(sc);
+    }
   } catch (e) {
     throw captureErr();
   } finally {
     if (bitmap && bitmap.close) bitmap.close();
   }
 
-  const bytes = new Uint8Array(buf);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return { b64: btoa(bin), width: ow, height: oh };
+  return { b64, sq, width: ow, height: oh };
 }
 
 /** OCR + dịch EN→VI ảnh vùng chọn; trả blocks (box chuẩn hoá 0–1000) và words */
 async function ocrAI(img) {
+  // Có bản đệm vuông (img.sq) thì gửi bản đó, rồi đổi khung về tỉ lệ ảnh gốc
+  const W = img.sq ? Math.max(img.width, img.height) : img.width, H = img.sq ? W : img.height;
   const prompt = `You are an OCR + English→Vietnamese translator for a language learner.
-The image is a screenshot region (${img.width}×${img.height} px). Find every block of readable text (a block = one paragraph, one line of a UI label, one cell or one heading — never single words unless isolated).
+The image is a screenshot region (${W}×${H} px). Find every block of readable text (a block = one paragraph, one line of a UI label, one cell or one heading — never single words unless isolated).
 Return ONLY JSON:
 {"blocks":[{"box_2d":[ymin,xmin,ymax,xmax],"en":"...","vi":"..."}],"words":[{"en":"...","vi":"..."}]}
 Rules:
@@ -743,12 +759,12 @@ Rules:
 - words: up to 6 useful English words/phrases from the image worth learning, "vi" = short Vietnamese meaning.
 - If there is no readable text, return {"blocks":[],"words":[]}.`;
 
-  const r0 = await llm(prompt, { timeout: 45000, feature: 'ocr', images: [{ mime: 'image/jpeg', data: img.b64 }], maxTokens: 4096 });
+  const r0 = await llm(prompt, { timeout: 45000, feature: 'ocr', images: [{ mime: 'image/jpeg', data: img.sq || img.b64 }], maxTokens: 4096 });
   const r = r0 && typeof r0 === 'object' ? r0 : {};
 
   const clampBox = (b) => {
     if (!Array.isArray(b) || b.length < 4) return null;
-    const n = b.slice(0, 4).map((v) => Number(v));
+    const n = b.slice(0, 4).map((v, i) => Number(v) * (i % 2 ? W / img.width : H / img.height));
     if (!n.every(Number.isFinite)) return null;
     const cut = (v) => Math.max(0, Math.min(1000, Math.round(v)));
     const ymin = Math.min(cut(n[0]), cut(n[2])), ymax = Math.max(cut(n[0]), cut(n[2]));
@@ -877,7 +893,10 @@ async function translateAI(text, context, overrides, stream) {
   const template = VL.translateTemplate({ translateTemplate: o.template !== undefined ? o.template : s.translateTemplate });
   const style = stylePrompt(s, { style: styleKey, instructions });
   const mode = isWordMode(text) ? 'word' : 'sentence';
-  const ck = [mode, text, context, styleKey, instructions, template].join('|');
+  // Dịch kỹ: có suy nghĩ nên cần chờ lâu hơn và chừa token cho phần suy nghĩ
+  const deep = !!o.deep;
+  const callOpts = deep ? { timeout: 120000, maxTokens: 8000, think: true } : { timeout: 25000, maxTokens: 1200 };
+  const ck = [deep ? 'deep' : '', mode, text, context, styleKey, instructions, template].join('|');
   const hit = translateCache.get(ck);
   if (hit) return hit;
 
@@ -910,7 +929,7 @@ Rules:
 - detail: the template above, filled in Vietnamese, one line per template line. Separate lines with "\\n".
 - example: one short, natural English sentence using it (do not copy the given context).
 - example_vi: Vietnamese translation of example.`,
-      { timeout: 25000, maxTokens: 1200, feature: 'translate-word', signal: stream && stream.signal, onText });
+      { ...callOpts, feature: 'translate-word', signal: stream && stream.signal, onText });
     out = {
       ok: true, mode: 'word', text,
       vi: VL.clean(r.vi), pos: VL.clean(r.pos, 20), ipaAI: VL.clean(r.ipa, 80), reading: VL.clean(r.reading, 80),
@@ -931,7 +950,7 @@ Rules:
 - words: up to 5 hard or useful words/phrases from the text worth learning. "en" is the English word as it appears, "vi" is a short Vietnamese meaning.
 - detail: the template above, filled in Vietnamese for the key expression of the sentence; if the template does not fit, use "Ghi chú: ..." lines instead. One line per item, separate lines with "\\n".
 - Write the keys in this exact order.`,
-      { timeout: 25000, maxTokens: 1200, feature: 'translate-sentence', signal: stream && stream.signal, onText });
+      { ...callOpts, feature: 'translate-sentence', signal: stream && stream.signal, onText });
     const words = (Array.isArray(r.words) ? r.words : []).slice(0, 5)
       .map((w) => ({ en: VL.clean(w && w.en, 120), vi: VL.clean(w && w.vi, 120) }))
       .filter((w) => w.en && w.vi);
@@ -1013,24 +1032,26 @@ ${JSON.stringify(todo)}`, { timeout: 45000, maxTokens: 4096, feature: 'batch', s
 const quickCache = new Map();
 
 /** Dịch nhanh CHỈ nghĩa của từ/cụm từ/câu; không style/template/context, phản hồi ngắn để nhanh nhất */
-async function quickMeaningAI(text) {
+async function quickMeaningAI(text, context = '', timeout = 15000) {
   if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
-  const hit = quickCache.get(text);
+  const ctx = context && context !== text ? context : '';
+  const ck = `ai|${text}|${ctx}`;
+  const hit = quickCache.get(ck);
   if (hit) return hit;
   const short = text.split(/\s+/).length <= 4;
   const r = await llm(short
     ? `Translate into Vietnamese: ${q(text)}
-Return ONLY JSON: {"vi": "...", "reading": "..."}
-- vi: 1 to 3 short common Vietnamese meanings separated by ", ".
+${ctx ? `It appears in: ${q(ctx)}\n` : ''}Return ONLY JSON: {"vi": "...", "reading": "..."}
+- vi: 1 to 3 short common Vietnamese meanings separated by ", ".${ctx ? ' Put the meaning used in that sentence first.' : ''}
 - reading: approximate English pronunciation written with Vietnamese syllables joined by "-", stressed syllable in UPPERCASE. Example: ubiquitous -> "diu-BÍCH-quơ-tợt".
 No explanations, no notes.`
     : `Translate into Vietnamese: ${q(text)}
-Return ONLY JSON: {"vi": "..."}
-One natural Vietnamese translation. No explanations, no notes.`, { timeout: 15000, feature: 'quick' });
+${ctx ? `Surrounding text, for context only: ${q(ctx)}\n` : ''}Return ONLY JSON: {"vi": "..."}
+One natural Vietnamese translation. Translate the meaning of idioms, slang and phrasal verbs, not word by word. No explanations, no notes.`, { timeout, feature: 'quick' });
   const vi = VL.clean(r.vi, 4000);
   if (!vi) return { ok: false, error: 'AI không trả về nghĩa.' };
-  const out = { ok: true, mode: 'quick', text, vi, reading: short ? VL.clean(r.reading, 80) : '' };
-  cacheSet(quickCache, text, out, 200);
+  const out = { ok: true, mode: 'quick', source: 'ai', text, vi, reading: short ? VL.clean(r.reading, 80) : '' };
+  cacheSet(quickCache, ck, out, 200);
   return out;
 }
 
@@ -1847,7 +1868,7 @@ const handlers = {
   async aiTranslate(m) {
     try {
       return await translateAI(VL.clean(m.text, 1000), VL.clean(m.context, 400),
-        { style: m.style, instructions: m.instructions, template: m.template });
+        { style: m.style, instructions: m.instructions, template: m.template, deep: m.deep });
     } catch (e) {
       return fail(e);
     }
@@ -1880,6 +1901,17 @@ const handlers = {
     const text = VL.clean(m.text, 1000);
     if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
     const s = await getSecrets();
+    const context = VL.clean(m.context, 400);
+    // Người dùng chọn AI cho dịch nhanh: AI trước, lỗi hoặc quá lâu thì về dịch máy
+    const aiFirst = (await getSettings()).quickSource === 'ai' && llmReady(s.llm);
+    if (aiFirst) {
+      try {
+        const r = await quickMeaningAI(text, context, 8000);
+        if (r.ok) return r;
+      } catch (e) {
+        console.warn('[VL] AI dịch nhanh lỗi, chuyển sang dịch máy:', e && e.message);
+      }
+    }
     if (s.msKey) {
       try {
         return await quickMeaningMs(text, s.msKey, s.msRegion);
@@ -1891,9 +1923,10 @@ const handlers = {
       return await quickMeaningFree(text);
     } catch (e) {
       console.warn('[VL] Google Dịch lỗi, chuyển sang AI:', e && e.message);
+      if (aiFirst) return { ok: false, error: 'AI và dịch máy đều không trả lời, thử lại sau nhé.' };
     }
     try {
-      return await quickMeaningAI(text);
+      return await quickMeaningAI(text, context);
     } catch (e) {
       return fail(e);
     }
@@ -2003,7 +2036,9 @@ if (chrome.runtime.onConnect) chrome.runtime.onConnect.addListener((port) => {
     if (disconnected) return false;
     try { port.postMessage(msg); return true; } catch (e) { disconnected = true; return false; }
   };
-  port.onDisconnect.addListener(() => { disconnected = true; ctl.abort(); });
+  // Model suy nghĩ lâu không gửi chữ nào: ping giữ service worker khỏi bị tắt sau 30 giây (client bỏ qua kind lạ)
+  const ping = setInterval(() => send({ kind: 'ping' }), 15000);
+  port.onDisconnect.addListener(() => { disconnected = true; clearInterval(ping); ctl.abort(); });
   port.onMessage.addListener(async (m) => {
     if (started || disconnected) return;
     started = true;
@@ -2026,7 +2061,7 @@ if (chrome.runtime.onConnect) chrome.runtime.onConnect.addListener((port) => {
     } else if (m && m.type === 'aiTranslate') {
       try {
         result = await translateAI(VL.clean(m.text, 1000), VL.clean(m.context, 400),
-          { style: m.style, instructions: m.instructions, template: m.template },
+          { style: m.style, instructions: m.instructions, template: m.template, deep: m.deep },
           { signal: ctl.signal, onPartial: (p) => send({ kind: 'part', field: p.field, text: p.text }) });
       } catch (e) {
         result = fail(e);
@@ -2034,6 +2069,7 @@ if (chrome.runtime.onConnect) chrome.runtime.onConnect.addListener((port) => {
     } else {
       result = { ok: false, error: 'Unsupported', code: 'unsupported' };
     }
+    clearInterval(ping);
     if (send({ kind: 'done', result })) {
       try { port.disconnect(); } catch (e) { /* bỏ qua */ }
     }

@@ -1509,6 +1509,14 @@
     return b;
   }
 
+  /** Bản dịch thường tắt suy nghĩ cho nhanh; nút này dịch lại đúng đoạn đó, có suy nghĩ (chậm hơn) */
+  function deepButton(state, current) {
+    if (state.deep || settings.aiNoThink === false) return null;
+    return btn('Dịch kỹ hơn', {
+      onclick: () => openTranslate(state.text, { context: state.context, rect: state.rect, deep: true, prev: current })
+    });
+  }
+
   function renderNoModel(state) {
     const { body, foot } = state.el;
     body.textContent = '';
@@ -1533,6 +1541,10 @@
       foot.append(btn('Mở cài đặt AI', {
         kind: 'primary',
         onclick: () => { send({ type: 'openOptions', page: 'ai' }); closeTranslate(); }
+      }));
+    } else if (state.deep) {
+      foot.append(btn('Về bản dịch thường', {
+        onclick: () => openTranslate(state.text, { context: state.context, rect: state.rect, forceAi: true })
       }));
     }
     placeBubble(state.el.card, state.rect);
@@ -1571,6 +1583,7 @@
     foot.textContent = '';
     foot.append(save, h('span', { class: 'grow' }),
       copyButton(() => r.vi),
+      deepButton(state, r.vi) || '',
       explainButton(() => ({ en: state.text, vi: r.vi, context: state.context }), body));
     placeBubble(state.el.card, state.rect);
   }
@@ -1617,7 +1630,7 @@
     }
     body.append(bigText(r.vi));
     const srcName = MT_NAMES[r.source];
-    if (srcName) body.append(h('div', { class: 'imsg info' }, `${srcName} · bấm Chi tiết để AI dịch kỹ hơn`));
+    body.append(h('div', { class: 'imsg info' }, srcName ? `${srcName} · bấm Chi tiết để AI dịch kỹ hơn` : `${aiName()} · bấm Chi tiết để xem giải thích`));
     foot.textContent = '';
     foot.append(
       btn('Lưu', {
@@ -1626,7 +1639,7 @@
           closeTranslate();
           openSaveBox(state.text, {
             vi: r.vi, context: state.context, extras: r.reading ? { reading: r.reading } : {},
-            source: r.source, aiFill: r.source === 'google' || r.source === 'microsoft'
+            source: r.source, aiFill: true
           });
         }
       }),
@@ -1685,6 +1698,7 @@
     foot.textContent = '';
     foot.append(h('span', { class: 'grow' }),
       copyButton(() => r.translation),
+      deepButton(state, r.translation) || '',
       explainButton(() => ({ en: state.text, vi: r.translation, context: state.context }), body));
     placeBubble(state.el.card, state.rect);
   }
@@ -1699,6 +1713,7 @@
     const clean = VL.clean(raw, 1000);
     if (!clean) return;
     const quick = !!opts.quick;
+    const deep = !!opts.deep;
     const context = typeof opts.context === 'string' ? VL.clean(opts.context, 400) : selectionContext(clean);
     let rect = opts.rect ? { ...opts.rect } : null;
     if (!rect) { // mở từ menu chuột phải / phím tắt: đặt bong bóng cạnh chữ đang bôi đen
@@ -1713,7 +1728,7 @@
 
     closeSaveBox();
     ensureHost();
-    const state = { text: clean, context, rect, quick, el: {} };
+    const state = { text: clean, context, rect, quick, deep, el: {} };
     tr = state;
 
     const closeB = h('button', {
@@ -1728,7 +1743,7 @@
     placeBubble(card, rect);
 
     // Từ đã lưu: hiện ngay từ kho, không gọi AI (trừ khi bấm "Dịch bằng AI")
-    if (!opts.forceAi && clean.length <= 120) {
+    if (!opts.forceAi && !deep && clean.length <= 120) {
       try {
         const d = await VL.getAll();
         if (tr !== state) return;
@@ -1746,7 +1761,7 @@
       body.append(msg);
       setMsg(msg, 'info', 'Đang dịch…', { loading: true });
       placeBubble(card, rect);
-      const r = await send({ type: 'aiQuickMeaning', text: clean });
+      const r = await send({ type: 'aiQuickMeaning', text: clean, context });
       if (tr !== state) return;
       if (!r || !r.ok) return renderTranslateError(state, r);
       return renderQuickMeaning(state, r);
@@ -1764,12 +1779,13 @@
     if (lock) { closeTranslate(); return; }
     if (!caps.llm) return renderNoModel(state);
 
+    if (deep && opts.prev) body.append(bigText(opts.prev)); // giữ bản cũ để đọc trong lúc chờ
     body.append(msg);
 
-    setMsg(msg, 'ai', `${aiName()} đang dịch…`, { loading: true });
+    setMsg(msg, 'ai', deep ? `${aiName()} đang dịch kỹ, lâu hơn bình thường một chút…` : `${aiName()} đang dịch…`, { loading: true });
     placeBubble(card, rect);
 
-    state.stream = streamAi({ type: 'aiTranslate', text: clean, context }, (m) => {
+    state.stream = streamAi({ type: 'aiTranslate', text: clean, context, deep }, (m) => {
       if (m.field === 'translation' || m.field === 'vi') renderTranslatePartial(state, m);
     });
     const r = await state.stream;
@@ -2039,6 +2055,67 @@
     return [med(rs), med(gs), med(bs)];
   }
 
+  /**
+   * AI đoán khung chữ lệch vài px tới nửa dòng: nắn khung theo nét chữ thật trong ảnh.
+   * Nét chữ = chỗ độ sáng đổi đột ngột theo chiều ngang (dùng được cả trên nền chuyển màu; đường kẻ ngang bị bỏ qua).
+   * Trả { x0, y0, x1, y1, lineH, room } (px ảnh; room = chỗ trống bên phải), hoặc null nếu không thấy chữ.
+   */
+  function snapOcrBox(data, W, H, b, scale) {
+    const lum = (x, y) => { const i = (y * W + x) * 4; return (data[i] * 3 + data[i + 1] * 6 + data[i + 2]) / 10; };
+    const edge = (x, y) => Math.abs(lum(x + 1, y) - lum(x, y)) > 22;
+    const bh = b.y1 - b.y0, m = Math.max(4 * scale, Math.min(bh * 0.6, 14 * scale));
+    const xa = Math.max(0, Math.floor(b.x0)), xb = Math.min(W - 2, Math.ceil(b.x1));
+    const ya = Math.max(0, Math.floor(b.y0 - m)), yb = Math.min(H - 1, Math.ceil(b.y1 + m));
+    const runs = [];
+    let cur = null;
+    for (let y = ya; y <= yb; y++) {
+      let n = 0;
+      for (let x = xa; x <= xb && n < 2; x++) if (edge(x, y)) n++;
+      if (n >= 2) {
+        if (cur && y - cur.b <= 1 + Math.round(scale)) cur.b = y;
+        else runs.push(cur = { a: y, b: y });
+      }
+    }
+    const lines = runs.filter((r) => r.b - r.a + 1 >= 5 * scale)
+      .map((r) => ({ ...r, h: r.b - r.a + 1, over: Math.min(r.b + 1, b.y1) - Math.max(r.a, b.y0) }));
+    if (!lines.length) return null;
+    let pick = lines.filter((r) => r.over >= r.h * 0.5);
+    if (!pick.length) pick = [lines.reduce((p, r) => (r.over > p.over ? r : p))];
+    const y0 = pick[0].a, y1 = pick[pick.length - 1].b + 1;
+    const hs = pick.map((r) => r.h).sort((p, q) => p - q), lineH = hs[hs.length >> 1];
+
+    const ink = (x) => { for (const r of pick) for (let y = r.a; y <= r.b; y++) if (edge(x, y)) return true; return false; };
+    const gap = lineH * 0.8;
+    let x0 = xa, x1 = xb;
+    while (x0 < x1 && !ink(x0)) x0++;
+    while (x1 > x0 && !ink(x1)) x1--;
+    for (let x = x0 - 1; x >= 0 && x0 - x <= gap; x--) if (ink(x)) x0 = x;
+    for (let x = x1 + 1; x < W - 1 && x - x1 <= gap; x++) if (ink(x)) x1 = x;
+    let free = x1 + 1;
+    while (free < W - 1 && free - x1 < (x1 - x0) * 0.6 && !ink(free)) free++;
+    return { x0, y0, x1: x1 + 2, y1, lineH, room: Math.max(0, free - x1 - gap) };
+  }
+
+  /** Dòng chữ gốc nằm sát một khối, thẳng lề trái mà không khối nào che: coi là dòng AI bỏ sót khung, gộp vào khối đó */
+  function growOcrBoxes(data, W, H, boxes, scale) {
+    const hit = (a, b) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.y1, b.y1) > Math.max(a.y0, b.y0);
+    for (const p of boxes) {
+      if (!p || !p.lineH) continue;
+      for (const up of [true, false]) {
+        for (let n = 0; n < 4; n++) {
+          const L = p.lineH, y0 = up ? p.y0 - L * 1.7 : p.y1 + L * 0.2;
+          if (y0 + L * 1.5 < 0 || y0 > H) break;
+          const c = snapOcrBox(data, W, H, { x0: p.x0, x1: p.x1, y0, y1: y0 + L * 1.5 }, scale);
+          if (!c) break;
+          const gap = up ? p.y0 - c.y1 : c.y0 - p.y1;
+          if (gap < 0 || gap > L * 1.1 || c.lineH < L * 0.7 || c.lineH > L * 1.4 || Math.abs(c.x0 - p.x0) > L) break;
+          if (boxes.some((q) => q && q !== p && hit(q, c))) break;
+          p.y0 = Math.min(p.y0, c.y0); p.y1 = Math.max(p.y1, c.y1); p.x1 = Math.max(p.x1, c.x1); p.room = Math.min(p.room, c.room);
+        }
+      }
+    }
+  }
+
   function wrapOcrText(ctx, text, maxW) {
     const out = [];
     for (const para of String(text || '').split('\n')) {
@@ -2066,17 +2143,19 @@
     const W = state.width, H = state.height;
     const scale = W / Math.max(1, state.rect.w);
     const pad = Math.max(1, Math.round(2 * scale));
-    for (let i = 0; i < state.blocks.length; i++) {
-      const b = state.blocks[i];
-      if (!b || !Array.isArray(b.box) || b.box.length !== 4) continue;
-      const [ymin, xmin, ymax, xmax] = b.box;
-      const x0 = Math.max(0, (xmin / 1000) * W), y0 = Math.max(0, (ymin / 1000) * H);
-      const x1 = Math.min(W, (xmax / 1000) * W), y1 = Math.min(H, (ymax / 1000) * H);
-      const bw = x1 - x0, bh = y1 - y0;
-      if (bw < 1 || bh < 1) continue;
-      const col = state.colors[i] || [255, 255, 255];
+    const colOf = (i) => state.colors[i] || [255, 255, 255];
+    // Tô hết nền trước rồi mới viết chữ, để nền khối sau không đè lên chữ khối trước
+    state.boxes.forEach((p, i) => {
+      if (!p) return;
+      const col = colOf(i);
       ctx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
-      ctx.fillRect(x0 - pad, y0 - pad, bw + pad * 2, bh + pad * 2);
+      ctx.fillRect(p.x0 - pad, p.y0 - pad, p.x1 - p.x0 + pad * 2, p.y1 - p.y0 + pad * 2);
+    });
+    for (let i = 0; i < state.blocks.length; i++) {
+      const b = state.blocks[i], p = state.boxes[i];
+      if (!b || !p) continue;
+      const { x0, y0 } = p, bh = p.y1 - y0, bw = Math.min(W - x0, p.x1 - x0 + (p.room || 0));
+      const col = colOf(i);
       const text = String(b.vi || b.en || '').trim();
       if (!text) continue;
       const lum = (0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]) / 255;
@@ -2084,8 +2163,14 @@
       ctx.textBaseline = 'top';
       const enLines = Math.max(1, String(b.en || '').split('\n').length);
       const minFs = Math.max(9 * scale, 1);
-      const maxH = bh * 1.3;
-      let fs = Math.max(minFs, Math.min((bh / enLines) * 0.8, bh * 0.95));
+      // Bản dịch dài hơn bản gốc: được dùng thêm tối đa 2 dòng trống bên dưới, miễn không chạm khối khác
+      let maxH = bh * 1.3;
+      if (p.lineH) {
+        const below = state.boxes.filter((q) => q && q !== p && q.y0 >= p.y1 && q.x0 < x0 + bw && q.x1 > x0).map((q) => q.y0 - pad);
+        maxH = Math.max(maxH, Math.min(H, bh + y0 + p.lineH * 3, ...below) - y0);
+      }
+      let fs = Math.max(minFs, p.lineH ? p.lineH / (/[gjpqy(),;]/.test(b.en) ? 0.97 : 0.74)
+        : Math.min((bh / enLines) * 0.8, bh * 0.95)); // lineH = chiều cao nét chữ gốc; chữ không có đuôi (On, Off) thì nét chỉ cao ~3/4 cỡ chữ
       let lines, lh, maxLines;
       for (;;) {
         ctx.font = `${fs}px ${OCR_FONT}`;
@@ -2097,11 +2182,11 @@
       }
       if (lines.length > maxLines) {
         lines = lines.slice(0, maxLines);
-        lines[maxLines - 1] = ellipsizeOcr(ctx, lines[maxLines - 1], bw);
+        lines[maxLines - 1] = ellipsizeOcr(ctx, `${lines[maxLines - 1]} …`, bw); // luôn báo là còn chữ bị cắt
       }
       const totalH = lines.length * lh;
-      let ty = y0 + Math.max(0, (bh - totalH) / 2);
-      if (ty + totalH > y0 + maxH) ty = y0;
+      let ty = y0 + (bh - totalH) / 2; // 1 dòng: canh giữa nét chữ gốc
+      if (lines.length > 1 && (ty < y0 || ty + totalH > y0 + maxH)) ty = y0;
       for (let n = 0; n < lines.length; n++) ctx.fillText(lines[n], x0, ty + n * lh);
     }
   }
@@ -2328,14 +2413,16 @@
     let pixels = null;
     try { pixels = state.ctx.getImageData(0, 0, state.width, state.height); } catch (e) { pixels = null; }
     const pad = Math.max(1, Math.round(2 * state.scale));
-    state.colors = state.blocks.map((b) => {
-      if (!pixels || !Array.isArray(b.box) || b.box.length !== 4) return [255, 255, 255];
+    state.boxes = state.blocks.map((b) => {
+      if (!Array.isArray(b.box) || b.box.length !== 4) return null;
       const [ymin, xmin, ymax, xmax] = b.box;
-      const col = sampleOcrColor(pixels.data, state.width, state.height,
-        (xmin / 1000) * state.width, (ymin / 1000) * state.height,
-        (xmax / 1000) * state.width, (ymax / 1000) * state.height, pad);
-      return col || [255, 255, 255];
+      const p = { x0: (xmin / 1000) * state.width, y0: (ymin / 1000) * state.height, x1: (xmax / 1000) * state.width, y1: (ymax / 1000) * state.height };
+      if (p.x1 - p.x0 < 1 || p.y1 - p.y0 < 1) return null;
+      return (pixels && snapOcrBox(pixels.data, state.width, state.height, p, state.scale)) || p;
     });
+    if (pixels) growOcrBoxes(pixels.data, state.width, state.height, state.boxes, state.scale);
+    state.colors = state.boxes.map((p) => (pixels && p
+      && sampleOcrColor(pixels.data, state.width, state.height, p.x0, p.y0, p.x1, p.y1, pad)) || [255, 255, 255]);
     pixels = null;
 
     root.appendChild(canvas);

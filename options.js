@@ -351,6 +351,7 @@ function fillSettingsForm() {
   if (document.activeElement !== $('#tInstr')) $('#tInstr').value = s.translateInstructions || '';
   if (document.activeElement !== $('#tTemplate')) $('#tTemplate').value = s.translateTemplate || '';
   $('#tQuick').checked = s.quickTranslate !== false;
+  $('#tQuickAi').checked = s.quickSource === 'ai';
   $('#tApplyFill').checked = s.translateApplyToFill !== false;
   renderTranslateUi();
   renderGestureTable();
@@ -387,6 +388,7 @@ async function saveSettings(patch = {}) {
     translateInstructions: VL.cleanText($('#tInstr').value, 1000),
     translateTemplate: VL.cleanText($('#tTemplate').value, 4000),
     quickTranslate: $('#tQuick').checked,
+    quickSource: $('#tQuickAi').checked ? 'ai' : 'mt',
     translateApplyToFill: $('#tApplyFill').checked,
     ...patch
   });
@@ -508,7 +510,8 @@ $('#lPreset').addEventListener('change', () => {
   const p = VL.LLM_PRESETS[$('#lPreset').value];
   $('#lFormat').value = p.format;
   if (p.baseUrl || $('#lPreset').value === 'custom') $('#lBase').value = p.baseUrl || '';
-  $('#lModel').value = savedLlm && savedLlm.preset === $('#lPreset').value && savedLlm.baseUrl === baseOf(p.baseUrl) ? savedLlm.model : '';
+  // Cùng địa chỉ với cấu hình đã lưu (kể cả đã nhập tay ở "Tuỳ chỉnh") thì giữ model cũ
+  $('#lModel').value = savedLlm && savedLlm.baseUrl && savedLlm.baseUrl === baseOf(p.baseUrl) ? savedLlm.model : (p.model || '');
   fillModelList([]);
   setMsg($('#gMsg'), '', '');
   renderLlmHelp();
@@ -729,7 +732,7 @@ function renderTranslateUi() {
   lz.textContent = ready ? `Sẵn sàng · ${caps.llmName}` : 'Chưa cấu hình';
   lz.className = `lz ${ready ? 'success' : ''}`;
   $('#tNeed').hidden = ready;
-  for (const sel of ['#tStyle', '#tTrigger', '#tInstr', '#tTemplate', '#tTry', '#tUseDefault', '#tResetDefault', '#tQuick', '#tApplyFill', '#tTryBtn', '#tStyle-dd', '#tTrigger-dd']) {
+  for (const sel of ['#tStyle', '#tTrigger', '#tInstr', '#tTemplate', '#tTry', '#tUseDefault', '#tResetDefault', '#tQuick', '#tQuickAi', '#tApplyFill', '#tTryBtn', '#tStyle-dd', '#tTrigger-dd']) {
     const n = $(sel);
     if (n) n.disabled = !ready;
   }
@@ -744,7 +747,7 @@ const saveTranslateText = () => {
   }), 400);
 };
 for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', saveTranslateText);
-for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
+for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tQuickAi', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
 
 $('#tUseDefault').addEventListener('click', () => {
   $('#tTemplate').value = VL.DEFAULT_TRANSLATE_TEMPLATE || '';

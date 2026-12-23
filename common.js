@@ -28,6 +28,7 @@ var VL = (() => {
     translateApplyToFill: true,     // áp dụng phong cách dịch cho "Tự điền khi lưu từ"
     translateTrigger: 'altdblclick', // 'altdblclick' = giữ Alt + nhấp đúp vào từ; 'ctrldouble' = nhấn Ctrl 2 lần khi đang bôi đen; 'off'
     aiNoThink: true,                // AI: yêu cầu model tắt/giảm "suy nghĩ" để trả lời nhanh hơn
+    quickSource: 'mt',              // Alt+W: 'mt' = Microsoft/Google trước; 'ai' = AI của bạn trước (hiểu ngữ cảnh)
     pageTrMode: 'a',                // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
     pageTrMaxBlocks: 300,           // Dịch trang: trần số khối dịch mỗi lần bật
     deepgramVoice: 'aura-2-thalia-en' // Giọng Deepgram Aura đọc câu ở popover soi câu
@@ -46,6 +47,7 @@ var VL = (() => {
     openrouter: { label: 'OpenRouter', format: 'openai', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', keyHint: 'sk-or-…' },
     groq: { label: 'Groq', format: 'openai', baseUrl: 'https://api.groq.com/openai/v1', keyUrl: 'https://console.groq.com/keys', keyHint: 'gsk_…' },
     deepseek: { label: 'DeepSeek', format: 'openai', baseUrl: 'https://api.deepseek.com/v1', keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk-…' },
+    opencode: { label: 'OpenCode Go', format: 'openai', baseUrl: 'https://opencode.ai/inference/go/openai/v1', keyUrl: 'https://opencode.ai/console', keyHint: 'oc_…', model: 'deepseek-v4.1-flash' },
     ollama: { label: 'Ollama (chạy trên máy)', format: 'openai', baseUrl: 'http://localhost:11434/v1', noKey: true },
     lmstudio: { label: 'LM Studio (chạy trên máy)', format: 'openai', baseUrl: 'http://localhost:1234/v1', noKey: true },
     custom: { label: 'Tuỳ chỉnh (tự nhập URL)', format: 'openai', baseUrl: '' }
@@ -105,6 +107,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     const out = { ...DEFAULT_SETTINGS, ...s, modes: { ...DEFAULT_MODES, ...(s.modes || {}) } };
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = 'natural';
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = 'altdblclick';
+    if (out.quickSource !== 'ai') out.quickSource = 'mt';
     return out;
   }
 
