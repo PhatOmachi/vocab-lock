@@ -1,0 +1,193 @@
+/* Thuyết minh và phụ đề tiếng Việt cho YouTube: nút VI trên trình phát, bảng công tắc, bật / tắt phiên.
+   Phụ đề Anh (hook.js) -> đoạn đọc (core/dub) -> AI dịch ('aiDubBatch') -> giọng vi-VN của Edge hoặc máy chủ TTS của người dùng.
+   Video không có phụ đề thì ear.js nghe tiếng video bằng Deepgram rồi thêm dần đoạn đọc. */
+
+import { normSettings } from '../../core/settings/defaults.js';
+import { loadCaptions } from './hook-client.js';
+import { createMenu } from './menu.js';
+import { createNote } from './note.js';
+import { cc, closeSettingsMenu, controlSlot, player, videoEl, videoId } from './page.js';
+import { createPlayerButton } from './player-button.js';
+import { createSession } from './session.js';
+import { readTranscript } from './transcript.js';
+
+const LABEL = 'Thuyết minh và phụ đề Việt (Vocab Lock)';
+const RATES = [[0, 'Tự động'], ...[0.8, 1, 1.2, 1.4, 1.6, 1.8, 2].map((x) => [x, `${String(x).replace('.', ',')}×`])];
+
+export function createDub({ client, dictionary, findVoice }) {
+  let S = null;              // phiên đang chạy
+  let readRate = 0;          // tốc độ đọc đã lưu (0 = tự động), để bảng hiện đúng cả khi chưa có phiên nào
+
+  /* ---------- nút, bảng công tắc, dòng trạng thái ---------- */
+
+  const openSettings = (page) => client.send({ type: 'openOptions', page }); // 'dub' (thuyết minh, AI dịch) | 'ai' (Deepgram)
+  const settingsBtn = (page) => ['Mở cài đặt AI', () => { openSettings(page); note.hide(); }];
+
+  /** Dòng trạng thái luôn nằm trên phụ đề và trên bảng công tắc */
+  const note = createNote({ clear: () => Math.max(S && S.captionTop ? Math.ceil(S.captionTop) + 12 : 0, menu.top && menu.top + 10) });
+
+  const menu = createMenu({
+    rows: [
+      { id: 'voice', icon: 'mic', label: 'Thuyết minh tiếng Việt', on: () => !!S && S.want, run: setVoice },
+      // Chưa chạy gì thì phụ đề tiếng Anh trên màn hình là của chính YouTube, công tắc này đi theo nút CC
+      { id: 'en', text: 'EN', label: 'Phụ đề tiếng Anh', on: () => (S ? S.cfg.dubCapEn && !S.captionsOff() : cc.on), run: setEn },
+      { id: 'vi', text: 'VI', label: 'Phụ đề tiếng Việt', on: () => !!S && S.cfg.dubCapVi && !S.captionsOff(), run: setVi },
+      { id: 'rate', icon: 'clock', label: 'Tốc độ đọc', value: () => (S ? S.cfg.dubRate : readRate), pick: setReadRate, options: RATES,
+        hint: 'Tự động thì giọng nhanh chậm theo hình. Chọn mức chậm thì video có lúc dừng lại chờ đọc xong.' },
+      { id: 'more', icon: 'sliders', label: 'Cài đặt thuyết minh và phụ đề', run() { menu.close(); openSettings('dub'); } }
+    ],
+    onSize() { paint(); note.place(); }
+  });
+
+  const button = createPlayerButton({
+    label: LABEL,
+    onClick(byKey) {
+      if (menu.isOpen) { menu.close(); return; }
+      closeSettingsMenu(); // hai bảng nằm cùng chỗ
+      menu.open(player(), button.el, byKey);
+    }
+  });
+
+  function paint() {
+    menu.paint();
+    const state = !S ? 'off' : !S.ready || S.want !== S.voiced ? 'loading' : S.voiced || (S.cfg.dubCapVi && !S.captionsOff()) ? 'on' : 'off';
+    button.paint(state, menu.isOpen);
+  }
+
+  const watchCc = new MutationObserver(paint);
+  function attachButton() {
+    if (!client.isAlive() || !videoId() || button.el.isConnected) return;
+    const slot = controlSlot();
+    if (!slot) return;
+    slot.bar.insertBefore(button.el, slot.before);
+    watchCc.disconnect();
+    if (cc.el) watchCc.observe(cc.el, { attributes: true, attributeFilter: ['aria-pressed'] });
+    paint();
+  }
+
+  /* ---------- các công tắc ---------- */
+
+  let saved = Promise.resolve(); // chờ ghi xong rồi mới đọc lại cài đặt lúc bắt đầu một phiên
+  /** Đổi cài đặt và nhớ cho các video sau */
+  function save(patch) {
+    if (S) S.patch(patch);
+    saved = client.send({ type: 'patchSettings', patch });
+  }
+
+  function setVoice(on) {
+    if (!S) { if (on) start(true); return; }
+    if (on) S.voiceOn();
+    else if (S.cfg.dubCapVi) S.voiceOff();
+    else end();
+  }
+
+  function setEn(on) {
+    save({ dubCapEn: on });
+    if (S) { showCaptions(on); return; }
+    if (cc.on !== on) cc.click();
+    if (on) setTimeout(() => { if (!S && !cc.on) note.say('Video này không có phụ đề của YouTube.', { ms: 4000 }); }, 700);
+  }
+
+  function setVi(on) {
+    save({ dubCapVi: on });
+    if (!S) { if (on) start(false); return; }
+    if (!on && !S.want) end();
+    else showCaptions(on);
+  }
+
+  function setReadRate(x) {
+    const same = !!S && S.cfg.dubRate === x;
+    readRate = x;
+    save({ dubRate: x });
+    if (S && !same) S.restart();
+  }
+
+  function showCaptions(on) {
+    if (on && S.captionsOff()) cc.click();
+    S.showCaptions();
+    paint();
+  }
+
+  /* ---------- bật / tắt ---------- */
+
+  /** want: bật cả giọng thuyết minh; false: chỉ phụ đề tiếng Việt */
+  async function start(want) {
+    const v = videoEl(), id = videoId();
+    if (!v || !id || S) return;
+    const me = S = createSession({
+      v, id, want, cfg: normSettings({ dubCapVi: !want }), client, note, settingsBtn, dictionary, findVoice,
+      onPaint: paint, onGone: () => stop(), onFault: fail, onVoiceFault: voiceFail
+    });
+    const still = () => S === me;
+    paint();
+    note.say('Đang lấy phụ đề tiếng Anh…');
+    let d = null;
+    try { await saved; d = await client.getState(); } catch (e) { /* extension vừa cập nhật */ }
+    if (!still()) return;
+    if (!d) { fail('Extension vừa cập nhật. Tải lại trang rồi thử lại nhé.'); return; }
+    me.configure(d);
+    if (!d.caps.llm && !d.caps.dubLlm) { fail('Cần cấu hình AI để dịch lời thoại.', { settings: 'dub' }); return; }
+    const [canSpeak, captions] = await Promise.all([!me.want || me.canSpeak(), loadCaptions(id)]);
+    if (!still()) return;
+    if (me.want && !canSpeak && !me.cfg.dubCapVi) { me.noVoice(); return; }
+    const t = await readTranscript({ captions, videoId: id, canListen: d.caps.deepgram, send: client.send, confirm: note.confirm, still });
+    if (!still()) return;
+    if (!t) stop();
+    else if (t.fault) fail(t.fault, t);
+    else me.begin(t, captions);
+  }
+
+  function stop(captions) {
+    if (!S) return;
+    const me = S;
+    S = null;
+    me.stop(captions);
+    note.hide();
+    paint();
+  }
+
+  /** Người xem đã tắt cả giọng lẫn phụ đề Việt. Công tắc tiếng Anh vẫn đứng riêng: đang bật thì phụ đề của YouTube ở lại */
+  const end = () => stop(S.cfg.dubCapEn && !S.captionsOff());
+
+  /** Dòng báo lỗi ở lại tới khi người xem đóng, vì lúc đó mắt họ đang ở chỗ khác. settings: trang cài đặt cần mở */
+  const sayFault = (text, settings, again) => note.say(text, {
+    buttons: [...(settings ? [settingsBtn(settings)] : []), ...(again ? [['Bật lại', again]] : []), ['Đóng', note.hide]]
+  });
+
+  /** Lỗi khiến cả giọng lẫn phụ đề Việt không chạy tiếp được */
+  function fail(text, { settings = '', retry = false } = {}) {
+    if (!S) return;
+    const { want } = S;
+    stop();
+    sayFault(text, settings, retry && (() => start(want)));
+  }
+
+  /** Lỗi của riêng giọng đọc: đang có phụ đề Việt thì chỉ tắt giọng */
+  function voiceFail(text, { settings = '', retry = false } = {}) {
+    if (!S.cfg.dubCapVi) { fail(text, { settings, retry }); return; }
+    S.voiceOff();
+    sayFault(text, settings, retry && (() => { note.hide(); setVoice(true); }));
+  }
+
+  /* ---------- sự kiện của trang ---------- */
+
+  function onStorage(c) {
+    const cfg = c.settings && normSettings(c.settings.newValue);
+    if (cfg) readRate = cfg.dubRate;
+    if (!S) { if (cfg) menu.paint(); return; }
+    if (c.pendingQuiz) S.lock(!!c.pendingQuiz.newValue);
+    if (c.aiCaps) S.capsChanged(c.aiCaps.newValue || {});
+    if (!cfg) return;
+    // Tắt phụ đề Việt ở trang cài đặt trong lúc chỉ có phụ đề
+    if (!S.want && !cfg.dubCapVi && normSettings(c.settings.oldValue).dubCapVi) { S.patch(cfg); end(); }
+    else S.configChanged(cfg);
+  }
+
+  client.storage.watch(onStorage);
+  client.storage.get('settings').then((d) => { readRate = normSettings(d.settings).dubRate; menu.paint(); }).catch(() => {});
+  document.addEventListener('yt-navigate-start', () => { menu.close(); if (S) stop(); else note.hide(); });
+  document.addEventListener('yt-navigate-finish', () => { if (S && videoId() !== S.id) stop(); attachButton(); });
+  window.addEventListener('pagehide', () => stop());
+  attachButton();
+  setInterval(() => { if (!document.hidden) attachButton(); }, 1500); // YouTube dựng lại thanh điều khiển thì gắn lại nút
+}

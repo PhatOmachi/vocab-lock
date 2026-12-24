@@ -1,0 +1,237 @@
+/* Smoke test aiDubBatch (thuyết minh YouTube): chạy service worker thật trong vm, giả chrome + fetch SSE. */
+const vm = require('vm'), assert = require('assert');
+const { backend } = require('./helpers/sources');
+const noop = () => {}, addL = { addListener: noop };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const store = {
+  settings: { translateInstructions: '' },
+  secrets: { llm: { preset: 'custom', format: 'openai', baseUrl: 'https://x.example/v1', apiKey: 'k', model: 'm1' } }
+};
+const pick = (keys) => {
+  const o = {};
+  if (typeof keys === 'string') { if (store[keys] !== undefined) o[keys] = structuredClone(store[keys]); }
+  else if (Array.isArray(keys)) { for (const k of keys) if (store[k] !== undefined) o[k] = structuredClone(store[k]); }
+  else for (const [k, d] of Object.entries(keys || {})) o[k] = store[k] !== undefined ? structuredClone(store[k]) : d;
+  return o;
+};
+let failSet = 0;
+const local = {
+  get: async (k) => pick(k),
+  set: async (o) => { if (failSet > 0 && Object.keys(o).some((k) => k.startsWith('dub:'))) { failSet--; throw new Error('QUOTA_BYTES'); } Object.assign(store, structuredClone(o)); },
+  remove: async (ks) => { for (const k of [].concat(ks)) delete store[k]; }
+};
+
+// mỗi lời gọi AI: reply(prompt) trả { chunks: [chữ...], gap, status }
+let reply = null;
+const prompts = [], bodies = [], urls = [], auths = [];
+let dg = null; const dgCalls = [];
+let tts = null; const ttsCalls = []; const ttsCache = new Map(); // giả Cache API của service worker
+const cachesMock = { open: async () => ({ match: async (u) => (ttsCache.has(u) ? ttsCache.get(u).clone() : undefined), put: async (u, r) => { ttsCache.set(u, r); }, keys: async () => [...ttsCache.keys()], delete: async (u) => ttsCache.delete(u) }) };
+const fetchMock = async (url, opts) => {
+  if (/\/(audio\/speech|models\/tts)/.test(url)) { ttsCalls.push({ url, auth: (opts.headers || {}).Authorization, body: opts.body ? JSON.parse(opts.body) : null }); return tts(url); }
+  if (url.includes('deepgram')) { dgCalls.push({ url, auth: opts.headers.Authorization, type: opts.headers['Content-Type'], bytes: opts.body.length }); const r = dg(url); return { ok: !r.status || r.status === 200, status: r.status || 200, json: async () => r.json, text: async () => '' }; }
+  const body = JSON.parse(opts.body), prompt = body.messages.map((m) => m.content).join('\n');
+  bodies.push(body); urls.push(url); auths.push(opts.headers.Authorization);
+  prompts.push(prompt);
+  const r = reply(prompt);
+  if (r.status) return { ok: false, status: r.status, headers: { get: () => null }, text: async () => '{"error":{"message":"nope"}}' };
+  if (!body.stream) return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => JSON.stringify({ choices: [{ message: { content: r.chunks.join('') } }] }) };
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(c) {
+      try {
+        for (const ch of r.chunks) {
+          if (opts.signal && opts.signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+          c.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: ch } }] })}\n\n`));
+          await wait(r.gap || 0);
+        }
+        c.enqueue(enc.encode('data: [DONE]\n\n')); c.close();
+      } catch (e) { c.error(e); }
+    }
+  });
+  return { ok: true, status: 200, headers: { get: () => 'text/event-stream' }, body: stream, text: async () => '' };
+};
+
+let onConnect = null, onMessage = null;
+const msg = (m) => new Promise((r) => onMessage(m, {}, r));
+const makeCtx = () => {
+  onMessage = null;
+  const sb = {
+    atob, console: { ...console, warn: noop, log: (...a) => { if (a[0] !== '[VL ai]') console.log(...a); }, info: noop }, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, URL, TextEncoder, TextDecoder, ReadableStream, structuredClone,
+    crypto: require('crypto').webcrypto, btoa: (s) => Buffer.from(s, 'binary').toString('base64'), fetch: fetchMock, caches: cachesMock, Response,
+    chrome: {
+      alarms: { get: (n, cb) => cb(null), create: noop, onAlarm: addL },
+      runtime: { onInstalled: addL, onStartup: addL, onMessage: { addListener: (f) => { onMessage = onMessage || f; } }, onConnect: { addListener: (f) => { onConnect = f; } }, getURL: (p) => p, lastError: null },
+      storage: { local, session: { get: async () => ({}), set: async () => {}, remove: async () => {} }, onChanged: addL },
+      contextMenus: { onClicked: addL, removeAll: (cb) => cb && cb(), create: noop }, commands: { onCommand: addL },
+      tabs: { query: async () => [], sendMessage: async () => {}, onRemoved: addL, onUpdated: addL }, scripting: { executeScript: async () => [] }, tts: { speak: noop }, offscreen: {}
+    }
+  };
+  sb.self = sb.globalThis = sb;
+  vm.createContext(sb);
+  vm.runInContext(backend(), sb);
+};
+
+/** Mở cổng, gửi 1 lô, trả { parts, result }. cut = ngắt sau khi nhận chừng ấy dòng */
+const ask = (items, { videoId = 'video00001', cut = 0, prev = [] } = {}) => new Promise((resolve) => {
+  const parts = [], msg = [], dis = [];
+  const port = {
+    name: 'vl-ai-stream', sender: { tab: { id: 1 } },
+    onMessage: { addListener: (f) => msg.push(f) }, onDisconnect: { addListener: (f) => dis.push(f) }, disconnect: noop,
+    postMessage: (m) => {
+      if (m.kind === 'part') { parts.push(...m.t); if (cut && parts.length >= cut) { dis.forEach((f) => f(port)); setTimeout(() => resolve({ parts, cut: true }), 120); } }
+      if (m.kind === 'done' && !cut) resolve({ parts, result: m.result });
+    }
+  };
+  onConnect(port);
+  msg.forEach((f) => f({ type: 'aiDubBatch', videoId, title: 'T', channel: 'C', prev, items }, port));
+});
+const L = (id, en = `line ${id}`) => ({ id, en, max: 60 });
+const idsIn = (p) => JSON.parse(p.slice(p.lastIndexOf('Lines: ') + 7)).map((x) => x.id);
+const rows = (ids) => JSON.stringify({ t: ids.map((id) => ({ id, vi: `câu ${id}` })) });
+const split = (s, n = 9) => s.match(new RegExp(`[\\s\\S]{1,${n}}`, 'g'));
+const viOf = (r) => Object.fromEntries(r.result.t.map((x) => [x.id, x.vi]));
+
+(async () => {
+  makeCtx();
+  let r;
+
+  reply = (p) => ({ chunks: split(rows(idsIn(p))), gap: 1 });
+  r = await ask([L(1), L(2), L(3)], { prev: [{ en: 'before', vi: 'trước đó' }] });
+  assert.equal(r.result.ok, true); assert.deepEqual(viOf(r), { 1: 'câu 1', 2: 'câu 2', 3: 'câu 3' });
+  assert.deepEqual(r.parts.map((x) => x.id), [1, 2, 3], 'trả dần từng dòng, không lặp');
+  assert.ok(prompts[0].includes('trước đó') && prompts[0].includes('"max":60'));
+  console.log('ok  1 trả dần theo dòng, có ngữ cảnh và giới hạn chữ');
+
+  await wait(20);
+  r = await ask([L(1), L(2), L(4)]);
+  assert.equal(prompts.length, 2); assert.deepEqual(idsIn(prompts[1]), [4], 'chỉ hỏi dòng chưa có');
+  assert.deepEqual(viOf(r), { 1: 'câu 1', 2: 'câu 2', 4: 'câu 4' });
+  r = await ask([L(1), L(2), L(3), L(4)]); assert.equal(prompts.length, 2);
+  console.log('ok  2 đoạn đã dịch lấy từ bộ nhớ, không gọi AI');
+
+  await wait(20); makeCtx(); // service worker ngủ rồi dậy
+  r = await ask([L(1), L(4)]); assert.equal(prompts.length, 2); assert.deepEqual(viOf(r), { 1: 'câu 1', 4: 'câu 4' });
+  console.log('ok  3 service worker khởi động lại vẫn còn bản dịch');
+
+  reply = (p) => ({ chunks: [rows(idsIn(p).filter((x) => x !== 11).concat(99))] });
+  r = await ask([L(10), L(11), L(12)]);
+  assert.deepEqual([...r.result.missing], [11]); assert.deepEqual(r.result.t.map((x) => x.id), [10, 12], 'bỏ id lạ');
+  console.log('ok  4 AI bỏ sót / bịa id: báo đúng dòng thiếu');
+
+  reply = (p) => ({ chunks: split(rows(idsIn(p)), 20), gap: 25 });
+  r = await ask([20, 21, 22, 23, 24, 25].map((i) => L(i)), { videoId: 'video00002', cut: 2 });
+  const got = Object.keys(store['dub:video00002'].t).length;
+  assert.ok(got >= 2 && got < 6, 'giữ phần đã nhận, dừng phần còn lại: ' + got);
+  console.log('ok  5 huỷ giữa chừng: giữ', got, 'dòng đã nhận, dừng gọi AI');
+
+  let n = prompts.length;
+  reply = (p) => ({ chunks: [rows(idsIn(p))] });
+  store.settings.translateInstructions = 'xưng tôi'; makeCtx();
+  await ask([L(1)]); assert.equal(prompts.length, ++n); assert.ok(prompts.at(-1).includes('xưng tôi'));
+  await wait(20); store.secrets.llm.model = 'm2'; makeCtx();
+  await ask([L(1)]); assert.equal(prompts.length, ++n);
+  await wait(20); makeCtx(); await ask([L(1)]); assert.equal(prompts.length, n);
+  console.log('ok  6 đổi hướng dẫn hoặc model thì dịch lại');
+
+  reply = () => ({ status: 401 });
+  r = await ask([L(500)]); assert.equal(r.result.ok, false); assert.equal(r.result.code, 'auth');
+  console.log('ok  7 sai key: trả mã auth');
+
+  reply = (p) => ({ chunks: [rows(idsIn(p))] });
+  for (let i = 0; i < 12; i++) { await ask([L(1)], { videoId: `many0000${String(i).padStart(2, '0')}` }); }
+  await wait(40);
+  const kept = Object.keys(store).filter((k) => k.startsWith('dub:'));
+  assert.equal(kept.length, 10); assert.equal(store.dubIndex.length, 10); assert.equal(store.dubIndex[0], 'many000011');
+  console.log('ok  8 chỉ giữ 10 video gần nhất');
+
+  failSet = 1; r = await ask([L(1)], { videoId: 'fullfull01' }); await wait(40);
+  assert.equal(r.result.ok, true); assert.ok(store['dub:fullfull01']); assert.equal(Object.keys(store).filter((k) => k.startsWith('dub:')).length, 2);
+  failSet = 9; r = await ask([L(2)], { videoId: 'fullfull01' }); assert.equal(r.result.ok, true); failSet = 0;
+  console.log('ok  9 bộ nhớ đầy: dọn bản cũ, vẫn đọc bình thường');
+
+  n = prompts.length;
+  r = await ask([{ id: 'x', en: 'a' }, { id: 1.5, en: 'b' }, { id: 7, en: '' }, null]); assert.equal(r.result.ok, true); assert.equal(r.result.t.length, 0); assert.equal(prompts.length, n);
+  console.log('ok 10 dữ liệu hỏng: bỏ qua, không gọi AI');
+
+  const wav = Buffer.alloc(2000).toString('base64');
+  const heard = { results: { channels: [{ detected_language: 'en', language_confidence: 0.9, alternatives: [{ words: [{ word: 'hello', punctuated_word: 'Hello,', start: 0.08, end: 0.3 }, { word: 'fifteen percent', punctuated_word: '15 percent.', start: 0.5, end: 0.9 }, { word: 'x', start: 'hỏng' }] }] }] } };
+  r = await msg({ type: 'dubListen', wav, detect: true }); assert.equal(r.code, 'no-key'); assert.equal(dgCalls.length, 0);
+  store.secrets.deepgramKey = 'dk'; store.secrets.deepgramModel = 'nova-3';
+  dg = () => ({ json: heard }); r = await msg({ type: 'dubListen', wav, detect: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), { ok: true, words: [{ t: 'Hello,', s: 80 }, { t: '15', s: 500 }, { t: 'percent.', s: 500 }], lang: 'en', sure: 0.9 });
+  assert.ok(/model=nova-3&smart_format=true&detect_language=true$/.test(dgCalls[0].url)); assert.deepEqual([dgCalls[0].auth, dgCalls[0].type, dgCalls[0].bytes], ['Token dk', 'audio/wav', 2000]);
+  await msg({ type: 'dubListen', wav }); assert.ok(/&language=en$/.test(dgCalls[1].url));
+  dg = (u) => (/nova-9/.test(u) ? { status: 400 } : { json: heard }); store.secrets.deepgramModel = 'nova-9'; r = await msg({ type: 'dubListen', wav }); assert.ok(r.ok && /nova-2/.test(dgCalls.at(-1).url));
+  for (const [status, code] of [[401, 'auth'], [402, 'credit'], [429, 'rate'], [500, 'http']]) { dg = () => ({ status }); r = await msg({ type: 'dubListen', wav }); assert.equal(r.code, code); assert.ok(r.error); }
+  dg = () => ({ json: {} }); r = await msg({ type: 'dubListen', wav }); assert.deepEqual([...r.words], []);
+  console.log('ok 11 Deepgram: tham số, đổi lời ra mốc ms, model lạ thì lùi về nova-2, mã lỗi');
+
+  const reg = [[0, 30000, [[0, 5.5, 'Hi there.']]]];
+  await msg({ type: 'dubHeardSave', videoId: 'heardvid01', regions: reg }); await wait(20);
+  assert.deepEqual(JSON.parse(JSON.stringify((await msg({ type: 'dubHeard', videoId: 'heardvid01' })).regions)), reg); assert.equal(store.dubIndex[0], 'heardvid01');
+  assert.deepEqual([...(await msg({ type: 'dubHeard', videoId: '../x' })).regions], []);
+  reply = (p) => ({ chunks: [rows(idsIn(p))] }); await ask([L(1)], { videoId: 'heardvid01' }); await wait(20); assert.ok(store['dub:heardvid01'] && store['dubw:heardvid01']); assert.equal(store.dubIndex.filter((x) => x === 'heardvid01').length, 1);
+  for (let i = 0; i < 10; i++) await ask([L(1)], { videoId: `later0000${i}` }); await wait(40);
+  assert.ok(!store['dub:heardvid01'] && !store['dubw:heardvid01'], 'video cũ: xoá cả lời đã nghe lẫn bản dịch');
+  console.log('ok 12 lời đã nghe: lưu, đọc lại, dọn cùng bản dịch');
+  // 13: JSON hỏng — đây là lỗi người dùng gặp ngày 24/12
+  n = prompts.length; bodies.length = 0;
+  reply = () => ({ chunks: ['{"t":[{"id":1,"vi":"câu 1"},{"id":2,"vi":"Google nói "ba phần tư" code mới"},{"id":3,"vi":"câu 3"}]}'] });
+  r = await ask([L(1), L(2), L(3)], { videoId: 'badjson001' });
+  assert.equal(r.result.ok, true, 'ngoặc kép không thoát: vẫn dùng được'); assert.deepEqual(viOf(r), { 1: 'câu 1', 2: 'Google nói "ba phần tư" code mới', 3: 'câu 3' }); assert.equal(prompts.length, n + 1);
+  n = prompts.length;
+  reply = (p) => (prompts.length === n + 1 ? { chunks: ['{"t":[{"id":1,"vi":"câu 1"},{"id":2,"vi":"đứt giữa ch'] } : { chunks: [rows(idsIn(p))] });
+  r = await ask([L(1), L(2), L(3)], { videoId: 'badjson002' });
+  assert.equal(r.result.ok, true); assert.deepEqual(viOf(r), { 1: 'câu 1', 2: 'câu 2', 3: 'câu 3' }); assert.equal(prompts.length, n + 2); assert.deepEqual(idsIn(prompts.at(-1)), [2, 3], 'chỉ xin lại phần thiếu');
+  assert.ok(bodies.at(-2).response_format && !bodies.at(-1).response_format, 'lần hai bỏ chế độ JSON');
+  assert.deepEqual(r.parts.map((x) => x.id), [1, 2, 3], 'không trả lặp');
+  n = prompts.length; reply = () => ({ chunks: [''] });
+  r = await ask([L(1), L(2)], { videoId: 'badjson003' }); assert.equal(r.result.ok, false); assert.equal(r.result.code, 'parse'); assert.equal(prompts.length, n + 2);
+  console.log('ok 13 JSON hỏng / đứt / rỗng: vớt dòng đọc được, xin lại phần thiếu, rỗng hẳn thì báo lỗi parse');
+
+  // 14: AI riêng cho thuyết minh
+  reply = (p) => ({ chunks: [/"ok": true/.test(p) ? '{"ok":true}' : rows(idsIn(p))] });
+  let c = await msg({ type: 'getAiConfig' }); assert.equal(c.dub.ready, false); assert.equal(c.llm.ready, true);
+  let k = await msg({ type: 'getCaps' }); assert.deepEqual([k.dubLlm, k.dubOwn], [true, false], 'chưa đặt riêng thì dùng AI chính');
+  urls.length = 0; await ask([L(1)], { videoId: 'ownai00001' }); assert.ok(urls.at(-1).startsWith('https://x.example/'));
+  r = await msg({ type: 'saveLlm', slot: 'dub', preset: 'custom', format: 'openai', baseUrl: 'https://dub.example/v1', key: 'dubkey', model: "dm" }); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(r.ms >= 0);
+  assert.equal(store.secrets.llm.baseUrl, 'https://x.example/v1', 'không đụng AI chính'); assert.equal(store.secrets.dubLlm.apiKey, 'dubkey');
+  k = await msg({ type: 'getCaps' }); assert.deepEqual([k.dubLlm, k.dubOwn, k.dubLlmName], [true, true, 'dub.example']);
+  await ask([L(1)], { videoId: 'ownai00001' }); assert.ok(urls.at(-1).startsWith('https://dub.example/')); assert.equal(auths.at(-1), 'Bearer dubkey'); assert.equal(bodies.at(-1).model, 'dm');
+  c = await msg({ type: 'getAiConfig' }); assert.equal(c.dub.ready, true); assert.ok(!JSON.stringify(c).includes('dubkey'), 'không lộ key');
+  r = await msg({ type: 'saveLlm', slot: 'dub', preset: 'custom', format: 'openai', baseUrl: 'https://x.example/v1', key: '', model: 'm9' }); assert.equal(r.ok, true); assert.equal(store.secrets.dubLlm.apiKey, 'k', 'cùng nhà cung cấp: để trống key thì lấy key AI chính');
+  const main = JSON.stringify(store.secrets.llm); r = await msg({ type: 'clearLlm', slot: 'dub' }); assert.equal(JSON.stringify(store.secrets.llm), main);
+  k = await msg({ type: 'getCaps' }); assert.deepEqual([k.llm, k.dubLlm, k.dubOwn], [true, true, false]);
+  await msg({ type: 'saveLlm', slot: 'dub', preset: 'custom', format: 'openai', baseUrl: 'https://dub.example/v1', key: 'dubkey', model: 'dm' }); await msg({ type: 'clearLlm' });
+  k = await msg({ type: 'getCaps' }); assert.deepEqual([k.llm, k.dubLlm], [false, true], 'chỉ có AI thuyết minh vẫn thuyết minh được');
+  console.log('ok 14 AI riêng cho thuyết minh: lưu, dùng, xoá độc lập với AI chính');
+
+  // 15: giọng đọc từ máy chủ TTS của người dùng (/audio/speech, vd 9router)
+  const WAV = Buffer.alloc(4000, 7), wavRes = () => new Response(WAV, { headers: { 'content-type': 'audio/wav' } });
+  const jerr = (status, message, h = {}) => new Response(JSON.stringify({ error: { message } }), { status, headers: { 'content-type': 'application/json', ...h } });
+  r = await msg({ type: 'dubTts', text: 'Xin chào' }); assert.deepEqual([r.ok, r.code], [false, 'config'], 'chưa cấu hình thì không gọi đi đâu'); assert.equal(ttsCalls.length, 0);
+  await msg({ type: 'saveLlm', slot: 'dub', preset: 'custom', format: 'openai', baseUrl: 'https://r9.example/v1', key: 'routerkey', model: 'dm' });
+  const G = { baseUrl: 'https://r9.example/v1/audio/speech?response_format=json', key: '', model: 'gemini/gemini-3.1-flash-tts-preview', voice: 'Sadachbia' };
+  tts = () => jerr(401, 'Invalid API key'); r = await msg({ type: 'saveTts', ...G }); assert.deepEqual([r.ok, r.code], [false, 'auth']); assert.ok(!store.secrets.tts, 'gọi thử hỏng thì không lưu');
+  tts = wavRes; r = await msg({ type: 'saveTts', ...G }); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(r.b64 && r.type === 'audio/wav' && r.ms >= 0);
+  let call = ttsCalls.at(-1); assert.equal(call.url, 'https://r9.example/v1/audio/speech', 'dán nguyên endpoint cũng hiểu'); assert.equal(call.auth, 'Bearer routerkey', 'cùng địa chỉ với AI thuyết minh: dùng lại key');
+  assert.equal(call.body.model, 'gemini/gemini-3.1-flash-tts-preview/Sadachbia'); assert.equal(call.body.language, 'Vietnamese'); assert.equal('voice' in call.body, false);
+  k = await msg({ type: 'getCaps' }); assert.deepEqual([k.tts, k.ttsName], [true, 'Sadachbia']); const rev = k.ttsRev; assert.ok(rev); assert.ok(!JSON.stringify(k).includes('routerkey'));
+  c = await msg({ type: 'getAiConfig' }); assert.equal(c.tts.ready, true); assert.equal(c.tts.baseUrl, 'https://r9.example/v1'); assert.ok(!JSON.stringify(c).includes('routerkey'));
+  r = await msg({ type: 'dubTts', text: 'Nhớ nhé: làm 10:30 thôi.' }); assert.equal(r.ok, true); assert.equal(Buffer.from(r.b64, 'base64').length, 4000); assert.equal(ttsCalls.at(-1).body.input, 'Nhớ nhé, làm 10:30 thôi.', '9router bỏ lời dặn ngôn ngữ khi gặp dấu hai chấm + khoảng trắng');
+  let nn = ttsCalls.length; r = await msg({ type: 'dubTts', text: 'Nhớ nhé: làm 10:30 thôi.' }); assert.equal(r.ok, true); assert.equal(r.type, 'audio/wav'); assert.equal(ttsCalls.length, nn, 'đã tạo rồi thì lấy bản lưu');
+  await msg({ type: 'dubTts', text: 'Nhớ nhé: làm 10:30 thôi.', fresh: true }); assert.equal(ttsCalls.length, nn + 1, 'fresh: bản lưu hỏng thì tạo lại');
+  tts = () => new Response(JSON.stringify({ format: 'mp3', audio: WAV.toString('base64') }), { headers: { 'content-type': 'application/json' } }); r = await msg({ type: 'dubTts', text: 'kiểu json' }); assert.deepEqual([r.ok, r.type, Buffer.from(r.b64, 'base64').length], [true, 'audio/mp3', 4000]);
+  tts = () => jerr(502, 'You exceeded your current quota, please check your plan'); r = await msg({ type: 'dubTts', text: 'hết lượt 1' }); assert.deepEqual([r.ok, r.code], [false, 'quota'], '9router gói lỗi hết lượt của Gemini trong mã 502');
+  tts = () => jerr(429, 'slow down', { 'retry-after': '42' }); r = await msg({ type: 'dubTts', text: 'hết lượt 2' }); assert.deepEqual([r.code, r.wait], ['quota', 42]);
+  tts = () => new Response('<html>đăng nhập</html>', { headers: { 'content-type': 'text/html' } }); r = await msg({ type: 'dubTts', text: 'trang web' }); assert.equal(r.ok, false); assert.equal(ttsCache.size, 2, 'chỉ lưu âm thanh thật');
+  tts = () => new Response(JSON.stringify({ data: [{ id: 'gemini/gemini-3.1-flash-tts-preview' }, { id: 'edge-tts/vi-VN-HoaiMyNeural' }] }), { headers: { 'content-type': 'application/json' } }); r = await msg({ type: 'listTtsModels', baseUrl: G.baseUrl, key: '' }); assert.deepEqual(r.models.map((m) => m.id), ['gemini/gemini-3.1-flash-tts-preview', 'edge-tts/vi-VN-HoaiMyNeural']);
+  tts = wavRes; r = await msg({ type: 'saveTts', baseUrl: 'https://api.openai.com/v1', key: 'ok', model: 'tts-1', voice: 'nova' }); assert.equal(r.ok, true); call = ttsCalls.at(-1); assert.deepEqual([call.body.model, call.body.voice, 'language' in call.body], ['tts-1', 'nova', false], 'máy chủ chuẩn OpenAI: giọng là tham số riêng');
+  k = await msg({ type: 'getCaps' }); assert.notEqual(k.ttsRev, rev, 'đổi cấu hình thì trang YouTube biết để bỏ giọng cũ');
+  await msg({ type: 'clearTts' }); k = await msg({ type: 'getCaps' }); assert.equal(k.tts, false); assert.equal(store.secrets.dubLlm.apiKey, 'routerkey');
+  console.log('ok 15 giọng từ máy chủ TTS: 9router và chuẩn OpenAI, dùng lại key, lưu âm thanh, báo hết lượt');
+  console.log('DUB SMOKE PASSED');
+  process.exit(0);
+})().catch((e) => { console.error('FAIL', e); process.exit(1); });

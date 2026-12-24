@@ -2,12 +2,12 @@
   "manifest_version": 3,
   "name": "Vocab Lock – Học từ vựng khi lướt web",
   "short_name": "Vocab Lock",
-  "version": "2.19.1",
+  "version": "2.20.0",
   "description": "Lưu từ tiếng Anh kèm nghĩa tiếng Việt, thỉnh thoảng khóa trình duyệt hỏi lại nghĩa cho đến khi bạn trả lời đúng.",
   "permissions": ["storage", "alarms", "contextMenus", "scripting", "offscreen", "tts", "fontSettings"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "dist/background.js"
   },
   "action": {
     "default_popup": "popup.html",
@@ -52,19 +52,19 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["common.js", "content.js"],
+      "js": ["dist/content.js"],
       "run_at": "document_start",
       "all_frames": false
     },
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["dub-audio.js", "yt-hook.js"],
+      "js": ["dist/youtube-hook.js"],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["dub-core.js", "dub-audio.js", "dub-listen.js", "dub-caption.js", "dub-tts.js", "dub-menu.js", "dub.js"],
+      "js": ["dist/youtube.js"],
       "run_at": "document_idle"
     }
   ]
