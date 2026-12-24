@@ -144,12 +144,17 @@ var VLDUB = (() => {
     return lines;
   }
 
+  /** Số đoạn đã bắt đầu tính tới mốc t (ms) */
+  function begun(units, t) {
+    let a = 0, b = units.length;
+    while (a < b) { const m = (a + b) >> 1; if (units[m].s <= t) a = m + 1; else b = m; }
+    return a;
+  }
+
   const lineCache = new WeakMap();
   /** Dòng phụ đề và từ đang nói ở mốc t (ms): { unit, line, i } (i = -1: đang nghỉ giữa hai từ), null nếu không có lời */
   function captionAt(units, t) {
-    let a = 0, b = units.length; // tìm đoạn cuối cùng bắt đầu trước t
-    while (a < b) { const m = (a + b) >> 1; if (units[m].s <= t) a = m + 1; else b = m; }
-    const unit = units[a - 1];
+    const unit = units[begun(units, t) - 1];
     if (!unit) return null;
     if (!lineCache.has(unit)) lineCache.set(unit, capLines(unit));
     const line = lineCache.get(unit).find((l) => l.s <= t && t < l.e);
@@ -205,6 +210,9 @@ var VLDUB = (() => {
   /** Từ để tra nghĩa: bỏ dấu câu dính ở hai đầu */
   const bareWord = (t) => String(t || '').replace(/^[^\p{L}\p{N}$€£]+|[^\p{L}\p{N}%+#]+$/gu, '');
 
+  /** Cụm từ, cả câu: như trên nhưng giữ dấu hỏi, dấu than vì có ích cho bản dịch */
+  const barePhrase = (t) => String(t || '').replace(/^[^\p{L}\p{N}$€£]+|[^\p{L}\p{N}%+#?!]+$/gu, '');
+
   /** Đoạn nên đọc khi đang ở mốc t (ms): đoạn hiện tại nếu mới qua chưa tới một nửa, không thì đoạn kế */
   function locate(units, t) {
     let i = 0;
@@ -212,8 +220,17 @@ var VLDUB = (() => {
     return i;
   }
 
+  /** Đoạn đang phát ở mốc t (ms), đã dứt lời thì đoạn kế. Khác locate(): qua quá nửa vẫn tính, vì phụ đề của nó còn trên màn hình */
+  function playing(units, t) {
+    const i = begun(units, t) - 1;
+    return i >= 0 && t < units[i].s + units[i].d * 1000 ? i : i + 1;
+  }
+
   /** Số chỗ nghỉ cuối câu nằm giữa đoạn */
   const innerStops = (vi) => (String(vi).trim().match(/[.?!…]+["'”’)]*\s+(?=\S)/g) || []).length;
+
+  /** Giọng được đọc nhanh nhất bao nhiêu; người xem tua nhanh video thì nới thêm */
+  const topRate = (maxRate, rate) => (rate > 1 ? Math.min(2, maxRate * rate) : maxRate);
 
   /**
    * Chọn tốc độ giọng và tốc độ video cho một đoạn.
@@ -222,9 +239,8 @@ var VLDUB = (() => {
    * Trả { voice, video, over } — over = số giây thật vẫn bị lố sau khi đã tăng/giảm hết mức.
    */
   function planSpeech({ vi, win, rate = 1, late = 0, cps = CPS, maxRate = 1.4, gap = PAUSE, need = String(vi || '').length / cps + innerStops(vi) * PAUSE }) {
-    const top = rate > 1 ? Math.min(2, maxRate * rate) : maxRate;
     const avail = Math.max(0.5, win / rate - Math.max(0, late) - gap);
-    const voice = Math.min(top, Math.max(1, need / avail));
+    const voice = Math.min(topRate(maxRate, rate), Math.max(1, need / avail));
     const left = need / voice;
     const video = left > avail * 1.02 ? rate * Math.max(MIN_VIDEO, avail / left) : rate;
     return { voice: Math.round(voice * 100) / 100, video: Math.round(video * 100) / 100, over: Math.max(0, left - avail * (rate / video)) };
@@ -236,6 +252,6 @@ var VLDUB = (() => {
     return m ? m.index : 0;
   }
 
-  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, settle, capLines, captionAt, viAt, bareWord, locate, innerStops, planSpeech, lastWordAt };
+  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, settle, capLines, captionAt, viAt, bareWord, barePhrase, locate, playing, innerStops, topRate, planSpeech, lastWordAt };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = VLDUB;

@@ -349,9 +349,10 @@ function fillSettingsForm() {
   $('#sNoThink').checked = s.aiNoThink !== false;
   $('#sVoice').checked = !!s.voiceAnswer;
   $('#dgVoice').value = s.deepgramVoice || 'aura-2-thalia-en';
-  for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapLang', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).value = String(s[id]);
+  for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).value = String(s[id]);
+  for (const id of ['dubCapEn', 'dubCapVi']) $('#' + id).checked = s[id];
   capDemo.style(s);
-  capDemo.show(demoCap, s.dubCapLang === 'en' ? '' : 'Phụ đề sẽ trông như thế này.');
+  capDemo.show(demoCap, s.dubCapVi ? 'Phụ đề sẽ trông như thế này.' : '');
   renderDubVoice();
   $('#tStyle').value = s.translateStyle || 'natural';
   $('#tTrigger').value = s.translateTrigger || 'altdblclick';
@@ -395,7 +396,8 @@ async function saveSettings(patch = {}) {
     dubVoice: $('#dubVoice').value || base.dubVoice,
     dubOrigVolume: $('#dubOrigVolume').value || base.dubOrigVolume,
     dubMaxRate: $('#dubMaxRate').value || base.dubMaxRate,
-    dubCapLang: $('#dubCapLang').value || base.dubCapLang,
+    dubCapEn: $('#dubCapEn').checked,
+    dubCapVi: $('#dubCapVi').checked,
     dubCapFont: $('#dubCapFont').value,
     dubCapSize: $('#dubCapSize').value || base.dubCapSize,
     dubCapAlign: $('#dubCapAlign').value || base.dubCapAlign,
@@ -484,7 +486,7 @@ for (const [id, tr] of Object.entries(TRANSLATE_TRIGGERS)) {
 }
 
 // Dropdown kiểu Atlassian thay cho select / datalist mặc định của trình duyệt
-for (const id of ['lPreset', 'lFormat', 'dubPreset', 'dubFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapLang', 'dubCapSize', 'dubCapAlign']) UISelect.enhance($('#' + id));
+for (const id of ['lPreset', 'lFormat', 'dubPreset', 'dubFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapSize', 'dubCapAlign']) UISelect.enhance($('#' + id));
 
 const baseOf = (u) => String(u || '').trim().replace(/\/+$/, '');
 const isLocalUrl = (u) => {
@@ -795,7 +797,7 @@ for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', 
 for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tQuickAi', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
 
 /* ---------- Thuyết minh YouTube ---------- */
-for (const id of ['dubOrigVolume', 'dubMaxRate', 'dubCapLang', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).addEventListener('change', () => saveSettings());
+for (const id of ['dubOrigVolume', 'dubMaxRate', 'dubCapEn', 'dubCapVi', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).addEventListener('change', () => saveSettings());
 $('#dubVoice').addEventListener('change', () => {
   renderDubVoice();
   if ($('#dubVoice').value !== 'tts' || ttsCfg.ready) return saveSettings();
@@ -1041,7 +1043,8 @@ function renderGestureTable() {
     gestureRow('Bôi đen chữ → nút ✨', 'Dịch đầy đủ ngay cạnh chữ vừa bôi đen', quickOn),
     gestureRow('Chuột phải → Dịch … bằng AI', 'Dịch đầy đủ khi đang bôi đen chữ', null),
     gestureRow('Chuột phải → Dịch vùng trên màn hình bằng AI', 'Kéo chọn một vùng để OCR + dịch', null),
-    gestureRow('Chuột phải → Lưu … vào Vocab Lock', 'Lưu từ đang bôi đen kèm ngữ cảnh', null)
+    gestureRow('Chuột phải → Lưu … vào Vocab Lock', 'Lưu từ đang bôi đen kèm ngữ cảnh', null),
+    gestureRow('Kéo chuột qua phụ đề YouTube', 'Dịch cả cụm từ theo ngữ cảnh, khi đang bật thuyết minh hoặc phụ đề Việt', null)
   );
 }
 

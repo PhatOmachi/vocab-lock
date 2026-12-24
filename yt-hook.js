@@ -144,13 +144,15 @@
     reply(hit ? { ...info, status: 'ok', kind, body: hit.body } : { ...info, status: 'timeout' });
   }
 
-  function restoreCc() {
+  /** on: người xem muốn phụ đề của YouTube bật hay tắt; bỏ trống thì trả về như trước khi mình đụng vào */
+  function restoreCc(on) {
     const p = player(), was = prev;
     prev = null;
     if (!p || !was) return;
     try {
-      if (!was.on) { if (p.isSubtitlesOn && p.isSubtitlesOn()) p.toggleSubtitles(); }
-      else if (was.track) p.setOption('captions', 'track', was.track);
+      const now = !!(p.isSubtitlesOn && p.isSubtitlesOn()), want = typeof on === 'boolean' ? on : was.on;
+      if (want !== now) p.toggleSubtitles();
+      if (want && was.track) p.setOption('captions', 'track', was.track);
     } catch (e) { /* bỏ qua */ }
   }
 
@@ -159,7 +161,7 @@
     try { m = JSON.parse(e.detail); } catch (err) { return; }
     if (!m) return;
     if (m.cmd === 'load' && /^[\w-]{6,20}$/.test(m.videoId)) load(m.videoId).catch(() => reply({ videoId: m.videoId, status: 'timeout' }));
-    else if (m.cmd === 'restoreCc') restoreCc();
+    else if (m.cmd === 'restoreCc') restoreCc(m.on);
     else if (m.cmd === 'audio') { try { audio(m); } catch (err) { /* dub-listen.js tự hết giờ */ } }
   });
 })();

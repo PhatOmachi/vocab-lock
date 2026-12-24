@@ -299,7 +299,7 @@
       <!-- ================= THUYẾT MINH YOUTUBE ================= -->
       <section class="page" id="page-dub" hidden>
         <div class="crumbs">Vocab Lock / Cấu hình</div>
-        <div class="page-head"><div><h1 class="h1">Thuyết minh YouTube</h1><p class="page-desc">Bấm nút <b>VI</b> trên thanh điều khiển của video tiếng Anh: AI dịch lời thoại, giọng Việt đọc đè lên tiếng gốc.</p></div></div>
+        <div class="page-head"><div><h1 class="h1">Thuyết minh YouTube</h1><p class="page-desc">Bấm nút <b>VI</b> trên thanh điều khiển của video tiếng Anh rồi bật giọng thuyết minh, phụ đề Anh, phụ đề Việt tùy ý.</p></div></div>
         <div class="stack">
           <div class="ai-card" id="dubLlmCard">
             <div class="head">
@@ -391,18 +391,24 @@
               <div class="tf"><select id="dubOrigVolume"><option value="0">Tắt hẳn</option><option value="8">8%</option><option value="15">15% (mặc định)</option><option value="25">25%</option><option value="40">40%</option></select></div>
             </div>
             <div class="field" style="max-width:360px">
-              <label class="flabel" for="dubMaxRate">Đọc nhanh tối đa</label>
-              <div class="tf"><select id="dubMaxRate"><option value="1.2">1.2 lần</option><option value="1.4">1.4 lần (mặc định)</option><option value="1.6">1.6 lần</option><option value="1.8">1.8 lần</option></select></div>
-              <div class="helper">Người nói nhanh thì giọng Việt tự tăng tốc tới mức này; vẫn không kịp thì video chậm lại một chút.</div>
+              <label class="flabel" for="dubMaxRate">Tốc độ đọc tối đa</label>
+              <div class="tf"><select id="dubMaxRate"><option value="1.2">1.2 lần</option><option value="1.4">1.4 lần (mặc định)</option><option value="1.6">1.6 lần</option><option value="1.8">1.8 lần</option><option value="2">2 lần</option></select></div>
+              <div class="helper">Giọng Việt đọc không kịp hình thì tự tăng tốc tới mức này; vẫn không kịp thì video chậm lại một chút. Đang xem mà thấy giọng bị trễ thì tăng lên ngay trong bảng của nút <strong>VI</strong>.</div>
             </div>
           </div>
 
           <div class="ai-card">
             <div class="head">
               <div class="logo"><span data-icon="edit"></span></div>
-              <div><div class="h3">Phụ đề trên video</div><div class="small subtlest">Phụ đề tiếng Anh kèm dòng dịch, hiện khi đang thuyết minh. Từ đang được nói có gạch chân; đưa chuột vào một từ thì video dừng và hiện nghĩa, rời chuột thì chạy tiếp</div></div>
+              <div><div class="h3">Phụ đề trên video</div><div class="small subtlest">Từ tiếng Anh đang được nói có gạch chân; đưa chuột vào một từ thì video dừng và hiện nghĩa, rời chuột thì chạy tiếp. Kéo chuột qua nhiều từ để dịch cả cụm, hoặc nhấn phím tắt “Chỉ dịch nghĩa” (Alt + W) để dịch cả dòng</div></div>
             </div>
             <div class="cap-demo" id="dubCapDemo"></div>
+            <div class="uses">
+              <div class="setting"><div><div class="t">Phụ đề tiếng Anh</div><div class="d">Dòng lời gốc, dùng để tra và lưu từ.</div></div>
+                <span class="toggle"><input type="checkbox" id="dubCapEn" aria-label="Phụ đề tiếng Anh"><span class="track"></span></span></div>
+              <div class="setting"><div><div class="t">Phụ đề tiếng Việt</div><div class="d">Đang thuyết minh thì dùng lại bản dịch sẵn có, không tốn thêm lượt AI. Muốn xem phụ đề Việt mà không cần giọng đọc thì bật trong bảng của nút <strong>VI</strong> trên trình phát.</div></div>
+                <span class="toggle"><input type="checkbox" id="dubCapVi" aria-label="Phụ đề tiếng Việt"><span class="track"></span></span></div>
+            </div>
             <div class="row2 wide">
               <div class="field">
                 <label class="flabel" for="dubCapFont">Phông chữ</label>
@@ -416,11 +422,6 @@
             </div>
             <div class="row2 wide">
               <div class="field">
-                <label class="flabel" for="dubCapLang">Ngôn ngữ</label>
-                <div class="tf"><select id="dubCapLang"><option value="both">Song ngữ Anh – Việt (mặc định)</option><option value="en">Chỉ tiếng Anh</option></select></div>
-                <div class="helper">Dòng Việt dùng lại bản dịch của thuyết minh, không tốn thêm lượt AI. Đang xem thì bật tắt nhanh bằng nút <strong>EN/VI</strong> trên trình phát.</div>
-              </div>
-              <div class="field">
                 <label class="flabel" for="dubCapSize">Cỡ chữ</label>
                 <div class="tf"><select id="dubCapSize"><option value="75">Nhỏ hơn YouTube</option><option value="100">Bằng YouTube (mặc định)</option><option value="125">Lớn hơn một chút</option><option value="150">Lớn</option><option value="200">Rất lớn</option></select></div>
                 <div class="helper">So với cỡ phụ đề bạn đang đặt trong YouTube. Đổi ở đây thì video đang mở đổi theo ngay.</div>
@@ -428,7 +429,7 @@
             </div>
           </div>
 
-          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh, lời thoại và tên video được gửi tới AI dịch ở trên, bản dịch được gửi tới Microsoft (hoặc máy chủ TTS của bạn) để tạo giọng. Video không có phụ đề thì cần thêm key Deepgram (nhập ở <a href="#ai">AI &amp; giọng nói</a>): Vocab Lock hỏi trước, bạn đồng ý mới gửi tiếng của video tới Deepgram để nghe, khoảng 0,3 USD cho mỗi giờ video. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
+          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh hoặc phụ đề tiếng Việt, lời thoại và tên video được gửi tới AI dịch ở trên. Riêng thuyết minh thì bản dịch còn được gửi tới Microsoft (hoặc máy chủ TTS của bạn) để tạo giọng. Video không có phụ đề thì cần thêm key Deepgram (nhập ở <a href="#ai">AI &amp; giọng nói</a>): Vocab Lock hỏi trước, bạn đồng ý mới gửi tiếng của video tới Deepgram để nghe, khoảng 0,3 USD cho mỗi giờ video. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
         </div>
       </section>
 

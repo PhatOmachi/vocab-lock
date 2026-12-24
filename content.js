@@ -2500,7 +2500,9 @@
       openSaveBox(msg.text);
       sendResponse({ ok: true });
     } else if (msg.type === 'openTranslate') {
-      openTranslate(ptSourceText(window.getSelection()) || msg.text, { quick: !!msg.quick });
+      const line = window.VLUI.caption; // đang có phụ đề của Vocab Lock trên YouTube
+      if (msg.quick && !msg.text && line && !String(window.getSelection() || '').trim()) line();
+      else openTranslate(ptSourceText(window.getSelection()) || msg.text, { quick: !!msg.quick });
       sendResponse({ ok: true });
     } else if (msg.type === 'startOcr') {
       startOcrSelect();
@@ -2515,7 +2517,9 @@
     close() { if (tr && tr.quick) closeTranslate(); },
     /** '' = không mở gì; 'quick' = hộp dịch nhanh; 'more' = người dùng đang xem Chi tiết, lưu từ hoặc dịch vùng */
     get mode() { return saveBox || ocr || selLayer || (tr && !tr.quick) ? 'more' : tr ? 'quick' : ''; },
-    get host() { return host; }
+    get host() { return host; },
+    /** dub.js gán: Alt + W mà trang không có chữ nào bôi đen thì dịch dòng phụ đề đang hiện */
+    caption: null
   };
 
   function teardown() {
