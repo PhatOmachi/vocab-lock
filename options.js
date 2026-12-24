@@ -60,7 +60,7 @@ async function mutate(fn) {
 
 function route() {
   const page = (location.hash || '#words').slice(1);
-  const valid = ['words', 'settings', 'ai', 'shortcuts', 'sync'].includes(page) ? page : 'words';
+  const valid = ['words', 'settings', 'ai', 'dub', 'shortcuts', 'sync'].includes(page) ? page : 'words';
   for (const p of $$('.page')) p.hidden = p.id !== `page-${valid}`;
   for (const n of $$('.nav-item')) n.classList.toggle('active', n.dataset.page === valid);
   window.scrollTo(0, 0);
@@ -447,12 +447,12 @@ const FORMAT_INFO = {
 for (const [id, p] of Object.entries(VL.LLM_PRESETS)) {
   const o = el('option', { value: id, textContent: p.label });
   o.dataset.desc = p.baseUrl ? p.baseUrl.replace(/^https?:\/\//, '') : 'Tự nhập Base URL bất kỳ';
-  $('#lPreset').append(o);
+  for (const sel of ['#lPreset', '#dubPreset']) $(sel).append(o.cloneNode(true));
 }
 for (const id of Object.keys(VL.LLM_FORMATS)) {
   const o = el('option', { value: id, textContent: FORMAT_INFO[id][0] });
   o.dataset.desc = FORMAT_INFO[id][1];
-  $('#lFormat').append(o);
+  for (const sel of ['#lFormat', '#dubFormat']) $(sel).append(o.cloneNode(true));
 }
 for (const [id, st] of Object.entries(VL.TRANSLATE_STYLES || {})) {
   const o = el('option', { value: id, textContent: st.label });
@@ -471,94 +471,149 @@ for (const [id, tr] of Object.entries(TRANSLATE_TRIGGERS)) {
 }
 
 // Dropdown kiểu Atlassian thay cho select / datalist mặc định của trình duyệt
-for (const id of ['lPreset', 'lFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate']) UISelect.enhance($('#' + id));
-const modelCombo = UISelect.combobox($('#lModel'), {
-  getItems: () => [...$('#lModels').options].map((o) => ({ value: o.value, label: o.value, desc: o.label && o.label !== o.value ? o.label : '' })),
-  emptyText: 'Chưa có danh sách — bấm “Tải danh sách” để lấy các model đang có.'
-});
+for (const id of ['lPreset', 'lFormat', 'dubPreset', 'dubFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate']) UISelect.enhance($('#' + id));
 
-let savedLlm = null; // cấu hình đang lưu (không chứa key)
 const baseOf = (u) => String(u || '').trim().replace(/\/+$/, '');
 const isLocalUrl = (u) => {
   try { return /^(localhost|127\.|0\.0\.0\.0|\[::1\]|192\.168\.|10\.)|\.local$/.test(new URL(u).hostname); } catch (e) { return false; }
 };
+const llmKeys = {}; // cấu hình đang lưu của từng ô AI (không chứa key): { main, dub }
 
-function llmForm() {
-  return { preset: $('#lPreset').value, format: $('#lFormat').value, baseUrl: $('#lBase').value.trim(),
-    key: $('#gKey').value.trim(), model: $('#lModel').value.trim() };
+/**
+ * Form cấu hình một mô hình AI. ids: id các phần tử trong options.html.
+ * slot 'main' = AI chính; 'dub' = AI riêng cho thuyết minh YouTube (để trống key thì dùng lại key của AI chính nếu cùng địa chỉ).
+ */
+function llmFormUi(slot, ids, { onSaved, clearText, clearedFlag }) {
+  const f = (k) => $('#' + ids[k]);
+  const values = () => ({ slot, preset: f('preset').value, format: f('format').value, baseUrl: f('base').value.trim(), key: f('key').value.trim(), model: f('model').value.trim() });
+  const savedFor = (base) => [llmKeys[slot], llmKeys.main].find((c) => c && c.baseUrl && c.baseUrl === baseOf(base));
+  const combo = UISelect.combobox(f('model'), {
+    getItems: () => [...f('models').options].map((o) => ({ value: o.value, label: o.value, desc: o.label && o.label !== o.value ? o.label : '' })),
+    emptyText: 'Chưa có danh sách — bấm “Tải danh sách” để lấy các model đang có.'
+  });
+
+  function help() {
+    const pid = f('preset').value;
+    const p = VL.LLM_PRESETS[pid] || VL.LLM_PRESETS.custom;
+    const kept = [llmKeys[slot], llmKeys.main].find((c) => c && c.hasKey && c.baseUrl === baseOf(f('base').value));
+    f('key').placeholder = !kept ? (p.keyHint || 'API key')
+      : kept === llmKeys[slot] ? `Đã lưu: ${kept.masked} — để trống để giữ key cũ` : `Để trống để dùng key của AI chính (${kept.masked})`;
+    const optional = p.noKey || isLocalUrl(f('base').value);
+    f('keyOpt').textContent = optional ? '(không bắt buộc)' : '';
+    const h = f('keyHelp');
+    h.textContent = '';
+    if (p.keyUrl) h.append('Lấy key tại ', el('a', { href: p.keyUrl, target: '_blank', rel: 'noopener', textContent: p.keyUrl.replace(/^https:\/\//, '') }), '.');
+    else h.textContent = optional ? 'Máy chủ chạy trên máy thường không cần key.' : 'Key do nhà cung cấp của bạn cấp. Để trống nếu máy chủ không yêu cầu.';
+    f('baseHelp').textContent = pid === 'ollama'
+      ? 'Ollama chặn extension theo mặc định: đặt biến môi trường OLLAMA_ORIGINS=chrome-extension://* rồi khởi động lại Ollama.'
+      : 'Địa chỉ gốc của API (phần trước /chat/completions, /models…). Dùng được cả proxy riêng hoặc máy chủ chạy trên máy.';
+  }
+
+  function listModels(models) {
+    f('models').textContent = '';
+    for (const m of models || []) f('models').append(el('option', { value: m.id, label: m.label && m.label !== m.id ? m.label : null }));
+  }
+
+  function fill(c) {
+    const pid = c && c.baseUrl ? c.preset : 'gemini';
+    const p = VL.LLM_PRESETS[pid] || VL.LLM_PRESETS.custom;
+    f('preset').value = pid;
+    f('format').value = c && c.baseUrl ? c.format : p.format;
+    f('base').value = c && c.baseUrl ? c.baseUrl : p.baseUrl;
+    f('model').value = (c && c.model) || '';
+    f('key').value = '';
+    f('clear').hidden = !(c && c.baseUrl);
+    help();
+  }
+
+  f('preset').addEventListener('change', () => {
+    const p = VL.LLM_PRESETS[f('preset').value];
+    f('format').value = p.format;
+    if (p.baseUrl || f('preset').value === 'custom') f('base').value = p.baseUrl || '';
+    // Cùng địa chỉ với cấu hình đã lưu (kể cả đã nhập tay ở "Tuỳ chỉnh") thì giữ model cũ
+    const old = savedFor(p.baseUrl);
+    f('model').value = old ? old.model : (p.model || '');
+    listModels([]);
+    setMsg(f('msg'), '', '');
+    help();
+    if (f('preset').value === 'custom') f('base').focus();
+  });
+  f('base').addEventListener('input', help);
+  f('format').addEventListener('change', help);
+
+  f('list').addEventListener('click', async () => {
+    f('list').disabled = true;
+    setMsg(f('msg'), 'info', 'Đang tải danh sách model…', true);
+    const r = await chrome.runtime.sendMessage({ type: 'listLlmModels', ...values() });
+    f('list').disabled = false;
+    if (!r || !r.ok) return setMsg(f('msg'), 'error', (r && r.error) || 'Không tải được danh sách model.');
+    listModels(r.models);
+    if (!f('model').value && r.suggested) f('model').value = r.suggested;
+    setMsg(f('msg'), 'success', r.models.length
+      ? `Có ${r.models.length} model — chọn trong danh sách, hoặc gõ để lọc.`
+      : 'Máy chủ không trả về model nào — gõ tên model bằng tay.');
+    f('model').focus();
+    if (r.models.length) combo.open(true);
+  });
+
+  async function save() {
+    setStatus('#' + ids.status, 'busy');
+    setMsg(f('msg'), 'info', 'Đang gọi thử mô hình AI…', true);
+    f('save').disabled = true;
+    const r = await chrome.runtime.sendMessage({ type: 'saveLlm', ...values() });
+    f('save').disabled = false;
+    if (r && r.models) listModels(r.models);
+    if (r && r.ok) {
+      flag('success', `Đã kết nối ${r.name}`, r.model);
+      await loadAiConfig();
+      setMsg(f('msg'), 'success', onSaved(r));
+    } else {
+      setStatus('#' + ids.status, r && r.code === 'need-model' ? 'none' : 'err');
+      setMsg(f('msg'), 'error', (r && r.error) || 'Không kết nối được.');
+      if (r && r.code === 'need-model') f('model').focus();
+    }
+  }
+  f('save').addEventListener('click', save);
+  f('model').addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+
+  f('clear').addEventListener('click', async () => {
+    if (!confirm(clearText)) return;
+    await chrome.runtime.sendMessage({ type: 'clearLlm', slot });
+    setMsg(f('msg'), '', '');
+    flag('success', ...clearedFlag);
+    loadAiConfig();
+  });
+  return { fill };
 }
 
-function renderLlmHelp() {
-  const pid = $('#lPreset').value;
-  const p = VL.LLM_PRESETS[pid] || VL.LLM_PRESETS.custom;
-  const keepKey = savedLlm && savedLlm.hasKey && savedLlm.baseUrl === baseOf($('#lBase').value);
-  $('#gKey').placeholder = keepKey ? `Đã lưu: ${savedLlm.masked} — để trống để giữ key cũ` : (p.keyHint || 'API key');
-  const optional = p.noKey || isLocalUrl($('#lBase').value);
-  $('#lKeyOpt').textContent = optional ? '(không bắt buộc)' : '';
-  const help = $('#lKeyHelp');
-  help.textContent = '';
-  if (p.keyUrl) help.append('Lấy key tại ', el('a', { href: p.keyUrl, target: '_blank', rel: 'noopener', textContent: p.keyUrl.replace(/^https:\/\//, '') }), '.');
-  else help.textContent = optional ? 'Máy chủ chạy trên máy thường không cần key.' : 'Key do nhà cung cấp của bạn cấp. Để trống nếu máy chủ không yêu cầu.';
-  $('#lBaseHelp').textContent = pid === 'ollama'
-    ? 'Ollama chặn extension theo mặc định: đặt biến môi trường OLLAMA_ORIGINS=chrome-extension://* rồi khởi động lại Ollama.'
-    : 'Địa chỉ gốc của API (phần trước /chat/completions, /models…). Dùng được cả proxy riêng hoặc máy chủ chạy trên máy.';
-}
-
-function fillModelList(models) {
-  const dl = $('#lModels');
-  dl.textContent = '';
-  for (const m of models || []) dl.append(el('option', { value: m.id, label: m.label && m.label !== m.id ? m.label : null }));
-}
-
-$('#lPreset').addEventListener('change', () => {
-  const p = VL.LLM_PRESETS[$('#lPreset').value];
-  $('#lFormat').value = p.format;
-  if (p.baseUrl || $('#lPreset').value === 'custom') $('#lBase').value = p.baseUrl || '';
-  // Cùng địa chỉ với cấu hình đã lưu (kể cả đã nhập tay ở "Tuỳ chỉnh") thì giữ model cũ
-  $('#lModel').value = savedLlm && savedLlm.baseUrl && savedLlm.baseUrl === baseOf(p.baseUrl) ? savedLlm.model : (p.model || '');
-  fillModelList([]);
-  setMsg($('#gMsg'), '', '');
-  renderLlmHelp();
-  if ($('#lPreset').value === 'custom') $('#lBase').focus();
+const mainLlm = llmFormUi('main', {
+  preset: 'lPreset', format: 'lFormat', base: 'lBase', baseHelp: 'lBaseHelp', key: 'gKey', keyOpt: 'lKeyOpt', keyHelp: 'lKeyHelp',
+  model: 'lModel', models: 'lModels', list: 'lList', msg: 'gMsg', save: 'gSave', clear: 'gClear', status: 'gStatus'
+}, {
+  onSaved: (r) => `Kết nối thành công — đang dùng ${r.name} · ${r.model}.`,
+  clearText: 'Xóa cấu hình mô hình AI (kể cả API key) khỏi máy?',
+  clearedFlag: ['Đã xóa cấu hình AI', 'Extension quay về chế độ miễn phí.']
 });
-$('#lBase').addEventListener('input', renderLlmHelp);
-$('#lFormat').addEventListener('change', renderLlmHelp);
-
-$('#lList').addEventListener('click', async () => {
-  const b = $('#lList');
-  b.disabled = true;
-  setMsg($('#gMsg'), 'info', 'Đang tải danh sách model…', true);
-  const r = await chrome.runtime.sendMessage({ type: 'listLlmModels', ...llmForm() });
-  b.disabled = false;
-  if (!r || !r.ok) return setMsg($('#gMsg'), 'error', (r && r.error) || 'Không tải được danh sách model.');
-  fillModelList(r.models);
-  if (!$('#lModel').value && r.suggested) $('#lModel').value = r.suggested;
-  setMsg($('#gMsg'), 'success', r.models.length
-    ? `Có ${r.models.length} model — chọn trong danh sách, hoặc gõ để lọc.`
-    : 'Máy chủ không trả về model nào — gõ tên model bằng tay.');
-  $('#lModel').focus();
-  if (r.models.length) modelCombo.open(true);
+const dubLlm = llmFormUi('dub', {
+  preset: 'dubPreset', format: 'dubFormat', base: 'dubBase', baseHelp: 'dubBaseHelp', key: 'dubKey', keyOpt: 'dubKeyOpt', keyHelp: 'dubKeyHelp',
+  model: 'dubModel', models: 'dubModels', list: 'dubList', msg: 'dubAiMsg', save: 'dubSave', clear: 'dubClear', status: 'dubAiStatus'
+}, {
+  onSaved: (r) => `Kết nối thành công — thuyết minh dùng ${r.name} · ${r.model}, gọi thử mất ${(r.ms / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây.${r.ms > 6000 ? ' Hơi chậm cho thuyết minh, nên chọn model nhanh hơn.' : ''}`,
+  clearText: 'Xóa AI riêng (kể cả API key) và quay về dùng AI chính để dịch thuyết minh?',
+  clearedFlag: ['Đã xóa AI riêng', 'Thuyết minh dùng lại AI chính.']
 });
-
-function fillLlmForm(c) {
-  const pid = c && c.baseUrl ? c.preset : 'gemini';
-  const p = VL.LLM_PRESETS[pid] || VL.LLM_PRESETS.custom;
-  $('#lPreset').value = pid;
-  $('#lFormat').value = c && c.baseUrl ? c.format : p.format;
-  $('#lBase').value = c && c.baseUrl ? c.baseUrl : p.baseUrl;
-  $('#lModel').value = (c && c.model) || '';
-  $('#gKey').value = '';
-  renderLlmHelp();
-}
 
 async function loadAiConfig() {
   const c = await chrome.runtime.sendMessage({ type: 'getAiConfig' });
   if (!c) return;
-  savedLlm = c.llm;
-  fillLlmForm(c.llm);
+  Object.assign(llmKeys, { main: c.llm, dub: c.dub });
+  mainLlm.fill(c.llm);
+  dubLlm.fill(c.dub);
   setStatus('#gStatus', c.llm.ready ? 'ok' : 'none');
   if (c.llm.ready) $('#gStatus').textContent = `Đã kết nối · ${c.llm.name}`;
-  $('#gClear').hidden = !c.llm.baseUrl;
+  setStatus('#dubAiStatus', c.dub.ready || c.llm.ready ? 'ok' : 'none');
+  if (c.dub.ready) $('#dubAiStatus').textContent = `AI riêng · ${c.dub.name}`;
+  else if (c.llm.ready) { $('#dubAiStatus').textContent = `Dùng chung AI chính · ${c.llm.name}`; $('#dubAiStatus').className = 'lz'; }
 
   setStatus('#dStatus', c.deepgram.set ? 'ok' : 'none');
   $('#dKey').value = '';
@@ -588,35 +643,6 @@ function showClear(p, show, type = 'saveDeepgram') {
   }
   b.hidden = !show;
 }
-
-$('#gClear').addEventListener('click', async () => {
-  if (!confirm('Xóa cấu hình mô hình AI (kể cả API key) khỏi máy?')) return;
-  await chrome.runtime.sendMessage({ type: 'clearLlm' });
-  setMsg($('#gMsg'), '', '');
-  flag('success', 'Đã xóa cấu hình AI', 'Extension quay về chế độ miễn phí.');
-  loadAiConfig();
-});
-
-async function saveLlmConfig() {
-  setStatus('#gStatus', 'busy');
-  setMsg($('#gMsg'), 'info', 'Đang gọi thử mô hình AI…', true);
-  $('#gSave').disabled = true;
-  const r = await chrome.runtime.sendMessage({ type: 'saveLlm', ...llmForm() });
-  $('#gSave').disabled = false;
-  if (r && r.ok) {
-    setMsg($('#gMsg'), 'success', `Kết nối thành công — đang dùng ${r.name} · ${r.model}.`);
-    if (r.models) fillModelList(r.models);
-    flag('success', `Đã kết nối ${r.name}`, r.model);
-    await loadAiConfig();
-  } else {
-    setStatus('#gStatus', r && r.code === 'need-model' ? 'none' : 'err');
-    if (r && r.models) fillModelList(r.models);
-    setMsg($('#gMsg'), 'error', (r && r.error) || 'Không kết nối được.');
-    if (r && r.code === 'need-model') $('#lModel').focus();
-  }
-}
-$('#gSave').addEventListener('click', saveLlmConfig);
-$('#lModel').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveLlmConfig(); });
 
 async function saveDeepgramKey() {
   const key = $('#dKey').value.trim();

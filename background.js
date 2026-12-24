@@ -119,8 +119,11 @@ async function getSecrets() {
     s.llm = { preset: 'gemini', format: 'gemini', baseUrl: VL.LLM_PRESETS.gemini.baseUrl, apiKey: s.geminiKey, model: s.geminiModel || '' };
   }
   s.llm = normLlm(s.llm);
+  s.dubLlm = normLlm(s.dubLlm);
   return s;
 }
+/** AI dịch lời thuyết minh YouTube: AI riêng nếu đã cấu hình, không thì dùng AI chính */
+const dubLlmOf = (s) => (llmReady(s.dubLlm) ? s.dubLlm : s.llm);
 
 async function saveSecrets(patch) {
   const { secrets = {} } = await chrome.storage.local.get('secrets');
@@ -136,7 +139,8 @@ async function refreshCaps(patch = {}) {
   const { aiCaps = {} } = await chrome.storage.local.get('aiCaps');
   const caps = {
     mic: false, ...aiCaps, ...patch,
-    llm: llmReady(s.llm), llmName: llmReady(s.llm) ? VL.llmName(s.llm) : 'AI', deepgram: !!s.deepgramKey
+    llm: llmReady(s.llm), llmName: llmReady(s.llm) ? VL.llmName(s.llm) : 'AI', deepgram: !!s.deepgramKey,
+    dubLlm: llmReady(dubLlmOf(s)), dubLlmName: llmReady(dubLlmOf(s)) ? VL.llmName(dubLlmOf(s)) : 'AI', dubOwn: llmReady(s.dubLlm)
   };
   delete caps.gemini;
   await chrome.storage.local.set({ aiCaps: caps });
@@ -532,7 +536,7 @@ async function llmCall(c, prompt, timeout, opts = {}) {
       const gImg = images.map((im) => ({ inline_data: { mime_type: im.mime, data: im.data } }));
       const parts = [...gImg, { text: prompt }];
       const withGen = () => {
-        const generationConfig = { responseMimeType: 'application/json', temperature: 0.3 };
+        const generationConfig = { ...(opts.noJson ? {} : { responseMimeType: 'application/json' }), temperature: 0.3 };
         if (hasThink) generationConfig.thinkingConfig = think.thinkingConfig;
         return { systemInstruction: { parts: [{ text: SYSTEM }] }, contents: [{ role: 'user', parts }], generationConfig };
       };
@@ -609,7 +613,8 @@ async function llmCall(c, prompt, timeout, opts = {}) {
       const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content }];
       // stream:false để router/proxy (9router, LiteLLM…) trả về JSON thường; nếu vẫn stream thì extractText đọc được
       const fullBody = () => {
-        const b = { model: c.model, messages, stream: !!s, temperature: 0.3, response_format: { type: 'json_object' } };
+        const b = { model: c.model, messages, stream: !!s, temperature: 0.3 };
+        if (!opts.noJson) b.response_format = { type: 'json_object' };
         if (opts.maxTokens) b.max_tokens = opts.maxTokens;
         return b;
       };
@@ -1077,7 +1082,8 @@ const dubSave = (videoId, e) => dubStore(videoId, `dub:${videoId}`, () => { e.at
  */
 async function dubBatchAI(m, stream) {
   const s = await getSettings();
-  const cfg = (await getSecrets()).llm || {};
+  const cfg = dubLlmOf(await getSecrets());
+  if (!llmReady(cfg)) throw new AIError('no-key', 'Chưa cấu hình AI để dịch lời thoại.');
   const instructions = VL.clean(s.translateInstructions, 1000);
   const videoId = /^[\w-]{6,20}$/.test(m.videoId) ? m.videoId : 'x';
   const items = (Array.isArray(m.items) ? m.items : []).slice(0, 15)
@@ -1097,27 +1103,23 @@ async function dubBatchAI(m, stream) {
   if (t.length && onRow) onRow(t.slice());
   if (!todo.length) return { ok: true, t, missing: [] };
 
-  const wanted = new Set(todo.map((x) => x.id)), seen = new Set();
-  const keep = (row) => { entry.t[hash.get(row.id)] = row.vi; };
-  let next = 0;
-  const onText = (acc) => {
-    const found = VLPT.extractRows(acc, next);
-    next = found.next;
+  const left = new Map(todo.map((x) => [x.id, x])); // các dòng còn thiếu
+  const take = (rows) => {
     const fresh = [];
-    for (const r of found.rows) {
+    for (const r of rows) {
       const vi = VL.clean(r.vi, 1000);
-      if (!wanted.has(r.id) || seen.has(r.id) || !vi) continue;
-      seen.add(r.id);
-      keep({ id: r.id, vi });
+      if (!left.has(r.id) || !vi) continue;
+      left.delete(r.id);
+      entry.t[hash.get(r.id)] = vi;
       fresh.push({ id: r.id, vi });
     }
+    t.push(...fresh);
     if (fresh.length && onRow) onRow(fresh);
   };
   const prev = (Array.isArray(m.prev) ? m.prev : []).slice(-3)
     .map((p) => ({ en: VL.clean(p && p.en, 400), vi: VL.clean(p && p.vi, 400) })).filter((p) => p.en && p.vi);
 
-  try {
-    const r = await llm(
+  const promptFor = (lines) =>
 `You write the Vietnamese VOICE-OVER script for the English YouTube video ${q(VL.clean(m.title, 200))}${m.channel ? ` by ${q(VL.clean(m.channel, 100))}` : ''}. A Vietnamese voice reads it aloud over the video.
 Rules:
 - Natural spoken Vietnamese, the way a Vietnamese presenter would say it. Convey the meaning; never translate word by word. If a line sounds translated, rephrase it.
@@ -1135,11 +1137,31 @@ Style examples (English -> what the voice says):
 - "Unless you're a die-hard fan, this isn't going to move the needle for you." -> "Nếu không phải fan cứng thì với bạn cũng chẳng khác gì mấy."
 - "If you run a small shop, or you're thinking about opening one, this matters." -> "Nếu bạn đang có tiệm nhỏ, hay định mở tiệm, thì chuyện này đáng để ý."
 ${instructions ? `Extra instructions from the viewer (follow them): ${q(instructions)}\n` : ''}${prev.length ? `Previous lines for context: ${JSON.stringify(prev)}\n` : ''}Return ONLY JSON: {"t":[{"id":<same id>,"vi":"..."}]}, one entry per input id, in input order.
-Lines: ${JSON.stringify(todo.map(({ id, max, en }) => ({ id, max, en })))}`,
-      { timeout: 45000, maxTokens: 4096, feature: 'dub', signal: stream && stream.signal, onText });
-    const parsed = VLPT.parseBatch(r, todo.map((x) => x.id));
-    for (const row of parsed.t) { keep(row); t.push(row); }
-    return { ok: true, t, missing: parsed.missing };
+Lines: ${JSON.stringify(lines.map(({ id, max, en }) => ({ id, max, en })))}`;
+
+  /** Gọi AI cho các dòng còn thiếu. Trả false khi câu trả lời không phải JSON lành (vẫn vớt các dòng đọc được) */
+  const run = async (noJson) => {
+    let next = 0, text = '';
+    try {
+      text = await llmCall(cfg, promptFor([...left.values()]), 45000, {
+        maxTokens: 4096, feature: 'dub', signal: stream && stream.signal, noJson,
+        onText: (acc) => { const found = VLPT.extractRows(acc, next); next = found.next; take(found.rows); }
+      });
+      take(VLPT.parseBatch(parseJsonLoose(text), [...left.keys()]).t);
+      return true;
+    } catch (e) {
+      if (e.code !== 'parse') throw e;
+      take(VLPT.looseRows(text));
+      return false;
+    }
+  };
+
+  const had = t.length;
+  try {
+    // Chế độ JSON của vài nhà cung cấp (DeepSeek…) có lúc trả rỗng hoặc JSON hỏng: xin lại ngay phần thiếu, không dùng chế độ đó
+    if (!(await run(false)) && left.size) await run(true);
+    if (t.length === had) throw new AIError('parse', `${VL.llmName(cfg)} trả lời sai định dạng nên chưa dịch được.`);
+    return { ok: true, t, missing: [...left.keys()] };
   } finally {
     if (Object.keys(entry.t).length) dubSave(videoId, entry); // giữ cả những đoạn đã nhận trước khi bị huỷ giữa chừng
   }
@@ -1775,7 +1797,8 @@ async function speakSentence(m) {
 async function formLlm(m) {
   const s = await getSecrets();
   const c = normLlm({ preset: m.preset, format: m.format, baseUrl: m.baseUrl, model: m.model, apiKey: m.key });
-  if (!c.apiKey && s.llm.apiKey && s.llm.baseUrl === c.baseUrl) c.apiKey = s.llm.apiKey;
+  // Để trống key: giữ key đã lưu của cùng địa chỉ (AI thuyết minh được dùng lại key của AI chính)
+  for (const old of m.slot === 'dub' ? [s.dubLlm, s.llm] : [s.llm]) if (!c.apiKey && old.baseUrl === c.baseUrl) c.apiKey = old.apiKey;
   return c;
 }
 
@@ -1910,11 +1933,12 @@ const handlers = {
   async getAiConfig() {
     const s = await getSecrets();
     const mask = (k) => (k ? `${k.slice(0, 4)}••••${k.slice(-4)}` : '');
-    const c = s.llm;
+    const pub = (c) => ({ preset: c.preset, format: c.format, baseUrl: c.baseUrl, model: c.model, hasKey: !!c.apiKey, masked: mask(c.apiKey),
+      ready: llmReady(c), needsKey: c.baseUrl ? needsKey(c) : true, name: VL.llmName(c) });
     return {
       ok: true,
-      llm: { preset: c.preset, format: c.format, baseUrl: c.baseUrl, model: c.model, hasKey: !!c.apiKey, masked: mask(c.apiKey),
-        ready: llmReady(c), needsKey: c.baseUrl ? needsKey(c) : true, name: VL.llmName(c) },
+      llm: pub(s.llm),
+      dub: pub(s.dubLlm),
       deepgram: { set: !!s.deepgramKey, masked: mask(s.deepgramKey), model: s.deepgramModel },
       ms: { set: !!s.msKey, masked: mask(s.msKey), region: s.msRegion || '' }
     };
@@ -1933,7 +1957,7 @@ const handlers = {
     }
   },
 
-  /** Lưu cấu hình AI sau khi gọi thử thành công */
+  /** Lưu cấu hình AI sau khi gọi thử thành công. slot 'dub' = AI riêng cho thuyết minh YouTube */
   async saveLlm(m) {
     try {
       const c = await formLlm(m);
@@ -1946,18 +1970,20 @@ const handlers = {
         if (!c.model) return { ok: false, code: 'need-model', error: 'Chọn hoặc gõ tên model rồi bấm lưu lại.', models };
       }
       resetNoThink();
+      const t0 = Date.now();
       await testLlm(c);
-      await saveSecrets({ llm: c });
+      const ms = Date.now() - t0;
+      await saveSecrets(m.slot === 'dub' ? { dubLlm: c } : { llm: c });
       await refreshCaps();
-      return { ok: true, model: c.model, name: VL.llmName(c), models };
+      return { ok: true, model: c.model, name: VL.llmName(c), models, ms };
     } catch (e) {
       return fail(e);
     }
   },
 
-  async clearLlm() {
+  async clearLlm(m) {
     resetNoThink();
-    await saveSecrets({ llm: null });
+    await saveSecrets(m.slot === 'dub' ? { dubLlm: null } : { llm: null });
     await refreshCaps();
     return { ok: true };
   },

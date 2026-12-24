@@ -608,6 +608,19 @@ var VLPT = (() => {
   }
 
   /**
+   * Vớt các dòng {"id":N,"vi":"..."} từ câu trả lời có JSON hỏng (ngoặc kép không thoát, xuống dòng thô, đứt giữa chừng).
+   * Trả về [{id, vi}]; dòng chưa đóng thì bỏ.
+   */
+  function looseRows(text) {
+    const re = /\{\s*"id"\s*:\s*"?(\d+)"?\s*,\s*"vi"\s*:\s*"([\s\S]*?)"\s*\}(?=\s*(?:[,\]{}]|$))/g;
+    return [...String(text == null ? '' : text).matchAll(re)].map((m) => {
+      let vi;
+      try { vi = JSON.parse('"' + m[2] + '"'); } catch (e) { vi = m[2].replace(/\\[nrt]/g, ' ').replace(/\\(.)/g, '$1').replace(/\s+/g, ' '); }
+      return { id: Number(m[1]), vi };
+    });
+  }
+
+  /**
    * Lấy giá trị string (có thể chưa đóng) của lần xuất hiện đầu tiên "key":"..." trong text.
    * Trả về '' nếu chưa thấy key. Bỏ escape đuôi dở dang (\ hoặc \uXXX).
    */
@@ -652,6 +665,7 @@ var VLPT = (() => {
     chunk,
     parseBatch,
     extractRows,
+    looseRows,
     partialString,
     hashText,
     stableSelector,

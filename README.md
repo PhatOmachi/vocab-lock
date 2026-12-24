@@ -152,7 +152,7 @@ Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nh
 Nên biết:
 
 - Người nói nhanh thì giọng Việt tự đọc nhanh hơn (tối đa 1,4 lần), vẫn không kịp thì video chậm lại một chút.
-- AI dịch trước khoảng 90 giây. Lúc mới bật hoặc vừa tua có thể phải chờ vài giây; quá 8 giây thì video phát tiếng gốc trước, có bản dịch thì đọc tiếp.
+- AI dịch cuốn chiếu, mỗi lượt khoảng 1 phút lời thoại, và xin lượt kế khi phần đã dịch còn 40 giây phía trước. Dừng video thì phần này vẫn dịch tiếp cho đủ. Lúc mới bật hoặc vừa tua có thể phải chờ vài giây; quá 8 giây thì video phát tiếng gốc trước, có bản dịch thì đọc tiếp.
 - AI hoặc giọng Edge trục trặc giữa chừng thì phần đã dịch vẫn đọc tiếp, Vocab Lock tự thử lại và ghi rõ lý do trên màn hình. AI lỗi liên tục khoảng 1 phút thì thuyết minh mới tắt, kèm nút **Bật lại**.
 - Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy, xem lại không tốn token hay tiền nghe.
 - Chỉ dùng cho video nói tiếng Anh. Chưa hỗ trợ livestream, Shorts, video nhúng ở trang khác.
@@ -162,9 +162,12 @@ Nên biết:
 - Tốn khoảng 0,3 USD cho mỗi giờ video, trừ vào tài khoản Deepgram của bạn. Chỉ nghe trước chỗ đang xem 1–2 phút, dừng video hoặc tắt tiếng thì ngưng nghe.
 - Phần tiếng dùng để nghe là phần trình phát YouTube đã tải sẵn, không lưu thành file.
 
-Chọn giọng (Hoài My / Nam Minh), âm lượng tiếng gốc và tốc độ đọc tối đa ở **Quản lý → AI & giọng nói → Thuyết minh YouTube**, có nút **Nghe thử**.
+Cài đặt nằm ở tab **Quản lý → Thuyết minh YouTube**:
 
-**Quyền riêng tư:** chỉ khi bạn bật thuyết minh, lời thoại và tên video, tên kênh mới được gửi tới nhà cung cấp AI bạn đã cấu hình; bản dịch được gửi tới Microsoft để tạo giọng đọc. Với video không có phụ đề, tiếng của video chỉ được gửi tới Deepgram sau khi bạn chọn **Nghe video**.
+- **AI dịch lời thoại:** đặt nhà cung cấp, key và model riêng cho thuyết minh để không tranh lượt với dịch từ, dịch trang. Chưa đặt thì dùng chung AI chính. Cùng địa chỉ với AI chính thì để trống key cũng được. Nên chọn model nhỏ, trả lời nhanh.
+- **Giọng đọc & âm lượng:** giọng Hoài My / Nam Minh, âm lượng tiếng gốc, tốc độ đọc tối đa, có nút **Nghe thử**.
+
+**Quyền riêng tư:** chỉ khi bạn bật thuyết minh, lời thoại và tên video, tên kênh mới được gửi tới nhà cung cấp AI bạn đã cấu hình (AI riêng của thuyết minh nếu có); bản dịch được gửi tới Microsoft để tạo giọng đọc. Với video không có phụ đề, tiếng của video chỉ được gửi tới Deepgram sau khi bạn chọn **Nghe video**.
 
 ### Phím tắt
 
@@ -241,6 +244,6 @@ Bấm **Dùng mẫu mặc định để sửa** để chép mẫu này vào ô r
 | `offscreen.*` | Trang ẩn: phát audio + thu âm micro (tránh bị CSP/quyền của Facebook chặn) |
 | `common.js` | Hàm dùng chung: chấm đáp án, chuẩn hoá, bộ icon… |
 | `popup.*` | Popup khi bấm icon |
-| `options.*` | Trang quản lý: Từ vựng · Cài đặt chung · AI & giọng nói · Phím tắt · Nhập & đồng bộ |
+| `options.*` | Trang quản lý: Từ vựng · Cài đặt chung · AI & giọng nói · Thuyết minh YouTube · Phím tắt · Nhập & đồng bộ |
 | `ui-select.js` | Dropdown & ô chọn model kiểu Atlassian (thay select/datalist mặc định của trình duyệt) |
 | `ui.css` | Token màu & component theo Atlassian Design System (sáng/tối) |

@@ -5,7 +5,9 @@
   if (window.top !== window || window.__vlDub) return;
   window.__vlDub = true;
 
-  const AHEAD = 90;          // dịch trước bao nhiêu giây
+  // Dịch cuốn chiếu: mỗi lượt khoảng WINDOW giây lời thoại, xin lượt kế khi phần đã dịch chỉ còn LEAD giây phía trước
+  const WINDOW = 60, LEAD = 40;
+  const BATCH = 15;          // số đoạn tối đa một lượt (background.js cũng chỉ nhận chừng này)
   const HOLD_MAX = 8000;     // giữ hình chờ bản dịch tối đa (ms)
   const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ Deepgram nghe
   const HOLD_TEXT = { translate: 'Đang dịch…', listen: 'Đang nghe video…', speech: '' };
@@ -28,7 +30,7 @@
   const bg = (m) => new Promise((resolve) => {
     try { chrome.runtime.sendMessage(m, (r) => { void chrome.runtime.lastError; resolve(r || {}); }); } catch (e) { resolve({}); }
   });
-  const openAiPage = () => { bg({ type: 'openOptions', page: 'ai' }); say(''); };
+  const setupBtn = (page) => ['Mở cài đặt AI', () => { bg({ type: 'openOptions', page }); say(''); }]; // page: 'dub' (AI dịch) | 'ai' (Deepgram)
 
   /* ---------- nút + dòng trạng thái ---------- */
 
@@ -138,10 +140,10 @@
 
   const ask = (text, yes, no) => new Promise((resolve) => say(text, { buttons: [[yes, () => { say(''); resolve(true); }], [no, () => resolve(false)]] }));
 
-  /** Tắt vì lỗi. Dòng báo ở lại tới khi người xem đóng, vì lúc đó mắt họ đang ở chỗ khác. */
-  function failWith(text, { settings = false, retry = false } = {}) {
+  /** Tắt vì lỗi. Dòng báo ở lại tới khi người xem đóng, vì lúc đó mắt họ đang ở chỗ khác. settings: trang cài đặt cần mở */
+  function failWith(text, { settings = '', retry = false } = {}) {
     stop();
-    say(text, { buttons: [...(settings ? [['Mở cài đặt AI', openAiPage]] : []), ...(retry ? [['Bật lại', start]] : []), ['Đóng', () => say('')]] });
+    say(text, { buttons: [...(settings ? [setupBtn(settings)] : []), ...(retry ? [['Bật lại', start]] : []), ['Đóng', () => say('')]] });
   }
 
   async function start() {
@@ -151,7 +153,7 @@
       vid, v, ear: null, cues: null, ready: false, units: [], vi: new Map(), asked: new Map(), retried: new Set(), dead: new Set(), streams: new Set(),
       next: 0, cur: null, hold: '', holdAt: 0, open: false, ad: false, locked: false, first: true, noHold: false, selfPlay: false,
       base: v.volume, setVol: v.volume, rate: v.playbackRate, setRate: v.playbackRate,
-      cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, aiErr: '', told: false, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, timer: 0
+      cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, aiErr: '', batch: BATCH, told: false, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, timer: 0
     };
     paintButton();
     say('Đang lấy phụ đề tiếng Anh…');
@@ -161,14 +163,14 @@
     if (!d) return failWith('Extension vừa cập nhật. Tải lại trang rồi thử lại nhé.');
     me.cfg = d.settings;
     me.locked = !!d.pendingQuiz;
-    if (!d.caps.llm) return failWith('Cần cấu hình AI để dịch lời thoại.', { settings: true });
+    if (!d.caps.llm && !d.caps.dubLlm) return failWith('Cần cấu hình AI để dịch lời thoại.', { settings: 'dub' });
     const [voice, cap] = await Promise.all([VL.viVoice(me.cfg.dubVoice), loadCaptions(vid)]);
     if (S !== me) return;
     if (!voice) return failWith('Trình duyệt này không có giọng đọc tiếng Việt. Hãy mở video bằng Microsoft Edge.');
     if (cap.live) return failWith('Chưa hỗ trợ thuyết minh cho video phát trực tiếp.');
     if (cap.status === 'no-english' && cap.asr) return failWith(NOT_ENGLISH);
     if (cap.status === 'no-captions' || cap.status === 'no-english') {
-      if (!d.caps.deepgram) return failWith('Video này không có phụ đề tiếng Anh. Nhập key Deepgram thì Vocab Lock nghe được tiếng của video.', { settings: true });
+      if (!d.caps.deepgram) return failWith('Video này không có phụ đề tiếng Anh. Nhập key Deepgram thì Vocab Lock nghe được tiếng của video.', { settings: 'ai' });
       const heard = await bg({ type: 'dubHeard', videoId: vid });
       if (S !== me) return;
       const saved = heard.regions || [];
@@ -183,7 +185,7 @@
         onFail: (code, error) => {
           if (S !== me) return;
           if (code === 'not-english') failWith(NOT_ENGLISH);
-          else failWith(error || 'Không nghe được tiếng của video.', { settings: code === 'auth' || code === 'no-key' || code === 'credit' });
+          else failWith(error || 'Không nghe được tiếng của video.', { settings: code === 'auth' || code === 'no-key' || code === 'credit' ? 'ai' : '' });
         }
       });
     } else {
@@ -316,6 +318,7 @@
     play() {
       if (!S || S.ad) return;
       if (S.selfPlay) { S.selfPlay = false; return; }
+      if (S.aiFails >= AI_TRIES) S.aiFails = 0; // dừng một lúc rồi xem tiếp: cho AI cơ hội mới
       if (S.hold) { // người xem tự bấm phát trong lúc mình giữ hình: tôn trọng, không giữ nữa
         if (S.hold !== 'speech') openOriginal();
         S.hold = '';
@@ -333,7 +336,7 @@
       if (S.open) { S.open = false; duck(); }
       say('');
       // Bỏ các lô đang dịch cho đoạn không còn cần
-      const a = nowMs() - 5000, z = nowMs() + AHEAD * 1000;
+      const a = nowMs() - 5000, z = nowMs() + (LEAD + WINDOW) * 1000;
       for (const st of [...S.streams]) if (!st.units.some((u) => u.s >= a && u.s <= z)) st.drop();
       if (held && !S.locked) playOn();
     },
@@ -354,7 +357,7 @@
   function openOriginal(why = S.aiFails ? `${S.aiErr} Đang tự thử lại…` : 'Dịch chưa kịp, đang phát tiếng gốc…') {
     S.open = true;
     unduck();
-    say(why);
+    say(why, { buttons: S.aiFails ? [setupBtn('dub')] : [] });
   }
 
   /* ---------- vòng lặp chính ---------- */
@@ -373,7 +376,7 @@
       S.next = VLDUB.locate(S.units, nowMs());
     }
     if (S.locked) return;
-    if (S.v.paused && !S.hold) return;
+    if (S.v.paused && !S.hold) return pump(); // người xem dừng: vẫn dịch cho đủ phần phía trước
     if (S.v.seeking) return;
     const t = nowMs(), me = S;
     if (S.ear && !S.v.muted) { S.ear.step(t); if (S !== me) return; }
@@ -394,7 +397,7 @@
     if (S.hold && !S.v.muted && !S.vi.has(u.id) && !S.dead.has(u.id) && u.s - t < 4000) return wait('translate'); // sắp phải chờ dịch, giữ luôn cho khỏi giật
     if (t < u.s - Math.min(1, S.lag) * 1000 * S.rate) { if (S.hold) release(); return; } // gọi sớm để bù lúc Edge tải giọng
     if (S.v.muted) { if (S.hold) release(); if (t > u.s) S.next++; return; }
-    if (S.dead.has(u.id)) { S.next++; return; } // không dịch được đoạn này: để tiếng gốc chạy qua
+    if (S.dead.has(u.id)) { openOriginal('Có câu AI không dịch được, tạm phát tiếng gốc…'); S.next++; return; }
     const vi = S.vi.get(u.id);
     if (!vi) {
       if (S.aiFails >= AI_TRIES) return failWith(S.aiErr, { retry: true }); // đã đọc hết phần dịch xong mà AI vẫn lỗi
@@ -505,24 +508,23 @@
   }
 
   function pump() {
-    if (busy() >= 2 || S.streams.size >= 4 || Date.now() < S.waitUntil) return;
-    const end = nowMs() + AHEAD * 1000 * Math.max(1, S.rate);
-    const todo = [];
-    for (let i = S.next; i < S.units.length && todo.length < (S.first ? 4 : 12); i++) {
-      const u = S.units[i];
-      if (u.s > end) break;
-      if (!S.vi.has(u.id) && !S.asked.has(u.id) && !S.dead.has(u.id)) todo.push(u);
-      else if (todo.length) break; // giữ các đoạn trong một lô liền nhau
-    }
-    // Gom cho đủ lô để đỡ gọi lắt nhắt, trừ khi sắp cần tới
-    if (!todo.length || (!S.first && todo.length < 6 && todo[todo.length - 1] !== S.units[S.units.length - 1] && todo[0].s - nowMs() > 45000)) return;
+    if (busy() >= 2 || S.streams.size >= 4 || S.aiFails >= AI_TRIES || Date.now() < S.waitUntil) return;
+    const sec = 1000 * Math.max(1, S.rate);
+    const lacks = (u) => !S.vi.has(u.id) && !S.asked.has(u.id) && !S.dead.has(u.id);
+    let i = S.next;
+    while (i < S.units.length && !lacks(S.units[i])) i++;
+    const from = S.units[i];
+    if (!from || from.s > nowMs() + LEAD * sec) return;
+    // Các đoạn liền nhau trong một cửa sổ; lượt đầu tiên ngắn để có tiếng sớm, lượt kế được xin ngay sau đó
+    const todo = [], most = Math.min(S.batch, S.first ? 4 : BATCH);
+    while (i < S.units.length && todo.length < most && S.units[i].s < from.s + WINDOW * sec && lacks(S.units[i])) todo.push(S.units[i++]);
     S.first = false;
     runBatch(todo);
   }
 
   function runBatch(units) {
     const me = S;
-    const st = { units, port: null, over: false, at: Date.now(), slow: false };
+    const st = { units, port: null, over: false, at: Date.now(), slow: false, got: false };
     const close = () => {
       if (st.over) return false;
       st.over = true;
@@ -535,6 +537,7 @@
     const take = (rows) => {
       if (!Array.isArray(rows)) return;
       st.at = Date.now();
+      st.got = true;
       for (const r of rows) if (r && typeof r.vi === 'string' && r.vi && !me.vi.has(r.id) && units.some((u) => u.id === r.id)) me.vi.set(r.id, r.vi.slice(0, 1000));
       for (const x of [...me.streams]) if (x.slow && x.units.every((u) => me.vi.has(u.id))) x.drop(); // lượt khác đã trả đủ
       if (S === me) tick();
@@ -543,6 +546,7 @@
       if (!close() || S !== me) return;
       if (r && r.ok) {
         me.aiFails = 0;
+        me.batch = BATCH;
         take(r.t);
         for (const u of units) {
           if (me.vi.has(u.id) || me.asked.has(u.id)) continue; // còn trong asked: lượt khác đang xin lại
@@ -552,12 +556,16 @@
         return;
       }
       const code = r && r.code;
-      if (code === 'auth' || code === 'no-key' || code === 'notfound') return failWith((r && r.error) || 'Không gọi được AI.', { settings: true });
+      if (code === 'auth' || code === 'no-key' || code === 'notfound') return failWith((r && r.error) || 'Không gọi được AI.', { settings: 'dub' });
       if (units.every((u) => me.vi.has(u.id) || me.asked.has(u.id))) return; // lượt khác đã lo phần này
       // Không tắt ngay: phần đã dịch vẫn đọc tiếp, tick() chỉ tắt khi hết câu để đọc mà AI vẫn lỗi
-      me.aiFails++;
+      me.aiFails = st.got ? 1 : me.aiFails + 1; // đã dịch được vài câu rồi mới đứt thì không tính là lỗi liên tiếp
+      // AI trả lời hỏng: gửi lại y như cũ dễ hỏng tiếp, nên chia nhỏ lô; còn một câu mà vẫn hỏng thì bỏ câu đó
+      const bad = code === 'parse';
+      if (bad && units.length === 1) me.dead.add(units[0].id);
+      if (bad) me.batch = Math.ceil(units.length / 2);
       me.aiErr = (r && r.error) || 'Không gọi được AI để dịch.';
-      me.waitUntil = Date.now() + 2000 * me.aiFails;
+      me.waitUntil = Date.now() + (bad ? 500 : 2000 * me.aiFails);
       if (me.open) openOriginal();
     };
     for (const u of units) me.asked.set(u.id, st);
