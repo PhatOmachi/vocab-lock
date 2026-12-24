@@ -10,7 +10,10 @@
   const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ Deepgram nghe
   const HOLD_TEXT = { translate: 'Đang dịch…', listen: 'Đang nghe video…', speech: '' };
   const LATE_MAX = 2;        // giọng trễ hình quá số giây này thì giữ hình
+  const STALL = 7000;        // lượt dịch im quá số ms này mà sắp phải đọc thì xin lại ở lượt khác
+  const AI_TRIES = 8;        // AI lỗi liên tiếp bấy nhiêu lần (khoảng 1 phút) mới tắt thuyết minh
   const LABEL = 'Thuyết minh tiếng Việt (Vocab Lock)';
+  const RUNNING = 'Đang thuyết minh tiếng Việt';
   const NOT_ENGLISH = 'Video này không nói tiếng Anh nên chưa thuyết minh được.';
 
   let S = null;              // phiên đang chạy
@@ -53,11 +56,12 @@
     };
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.style.cssText = 'display:block;margin:auto;width:24px;height:24px;pointer-events:none';
-    // Bong bóng thoại có chữ VI, gạch dưới hiện khi đang bật
-    add('path', { d: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', fill: 'none', stroke: '#fff', 'stroke-width': '1.8', 'stroke-linejoin': 'round' });
-    add('text', { x: '12', y: '13.7', 'text-anchor': 'middle', fill: '#fff', 'font-size': '8.5', 'font-weight': '700', 'font-family': 'Roboto, Arial, sans-serif' }, 'VI');
+    // Bong bóng thoại có chữ VI: tô đặc và có gạch dưới khi đang bật, nhấp nháy khi đang chuẩn bị
+    b.vlBox = add('path', { d: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', fill: 'none', stroke: '#fff', 'stroke-width': '1.8', 'stroke-linejoin': 'round' });
+    b.vlText = add('text', { x: '12', y: '13.7', 'text-anchor': 'middle', fill: '#fff', 'font-size': '8.5', 'font-weight': '700', 'font-family': 'Roboto, Arial, sans-serif' }, 'VI');
     b.vlBar = add('rect', { x: '4', y: '21.6', width: '16', height: '2.2', rx: '1.1', fill: '#f03' });
     b.append(svg);
+    b.vlSvg = svg;
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       b.blur(); // để phím cách vẫn điều khiển video
@@ -72,7 +76,10 @@
     btn.dataset.state = st;
     btn.setAttribute('aria-pressed', st === 'off' ? 'false' : 'true');
     btn.vlBar.style.display = st === 'off' ? 'none' : '';
-    btn.vlBar.style.opacity = st === 'loading' ? '.45' : '1';
+    btn.vlBox.setAttribute('fill', st === 'on' ? '#fff' : 'none');
+    btn.vlText.setAttribute('fill', st === 'on' ? '#0f0f0f' : '#fff');
+    if (btn.vlPulse) { btn.vlPulse.cancel(); btn.vlPulse = null; }
+    if (st === 'loading') btn.vlPulse = btn.vlSvg.animate({ opacity: [1, 0.3, 1] }, { duration: 1100, iterations: Infinity });
   }
 
   function attachButton() {
@@ -87,16 +94,16 @@
     paintButton();
   }
 
-  /** Dòng trạng thái góc trên trái trình phát. text rỗng = ẩn. buttons: [[nhãn, hàm]] */
-  function say(text, { ms = 0, settings = false, buttons = settings ? [['Mở cài đặt AI', openAiPage]] : [] } = {}) {
+  /** Dòng trạng thái phía trên nút VI. text rỗng = ẩn. buttons: [[nhãn, hàm]] */
+  function say(text, { ms = 0, buttons = [] } = {}) {
     clearTimeout(noteTimer);
     if (!text) { if (host) host.style.display = 'none'; return; }
     const p = player();
     if (!p) return;
     if (!host) {
-      host = el('vl-dub', 'position:absolute;left:16px;top:16px;z-index:60;display:none;max-width:min(420px,80%)');
+      host = el('vl-dub', 'position:absolute;right:16px;bottom:136px;z-index:60;display:none;max-width:min(420px,80%)');
       const root = host.attachShadow({ mode: 'closed' });
-      note = el('div', 'font:500 14px/1.45 Roboto,Arial,sans-serif;color:#fff;background:rgba(15,15,15,.88);border-radius:10px;padding:9px 13px;display:flex;gap:12px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.35)');
+      note = el('div', 'font:500 14px/1.45 Roboto,Arial,sans-serif;color:#fff;background:rgba(33,33,33,.96);border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:9px 13px;display:flex;gap:12px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.35)');
       note.setAttribute('role', 'status');
       root.append(note);
       for (const t of ['click', 'dblclick', 'mousedown', 'pointerdown']) host.addEventListener(t, (e) => e.stopPropagation());
@@ -131,19 +138,20 @@
 
   const ask = (text, yes, no) => new Promise((resolve) => say(text, { buttons: [[yes, () => { say(''); resolve(true); }], [no, () => resolve(false)]] }));
 
-  function failWith(text, opts) {
+  /** Tắt vì lỗi. Dòng báo ở lại tới khi người xem đóng, vì lúc đó mắt họ đang ở chỗ khác. */
+  function failWith(text, { settings = false, retry = false } = {}) {
     stop();
-    say(text, { ms: 9000, ...opts });
+    say(text, { buttons: [...(settings ? [['Mở cài đặt AI', openAiPage]] : []), ...(retry ? [['Bật lại', start]] : []), ['Đóng', () => say('')]] });
   }
 
   async function start() {
     const v = $('#movie_player video'), vid = videoId();
     if (!v || !vid || S) return;
     const me = S = {
-      vid, v, ear: null, cues: null, ready: false, units: [], vi: new Map(), asked: new Set(), retried: new Set(), dead: new Set(), streams: new Set(),
+      vid, v, ear: null, cues: null, ready: false, units: [], vi: new Map(), asked: new Map(), retried: new Set(), dead: new Set(), streams: new Set(),
       next: 0, cur: null, hold: '', holdAt: 0, open: false, ad: false, locked: false, first: true, noHold: false, selfPlay: false,
       base: v.volume, setVol: v.volume, rate: v.playbackRate, setRate: v.playbackRate,
-      cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, timer: 0
+      cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, aiErr: '', told: false, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, timer: 0
     };
     paintButton();
     say('Đang lấy phụ đề tiếng Anh…');
@@ -179,7 +187,7 @@
         }
       });
     } else {
-      if (cap.status !== 'ok') return failWith('Không lấy được phụ đề. Tải lại trang rồi thử lại nhé.');
+      if (cap.status !== 'ok') return failWith('Không lấy được phụ đề. Tải lại trang rồi thử lại nhé.', { retry: true });
       me.units = VLDUB.buildUnits(VLDUB.parseJson3(cap.body));
       if (!me.units.length) return failWith('Phụ đề của video này không có lời thoại để đọc.');
     }
@@ -189,7 +197,7 @@
     me.channel = String(cap.channel || '').slice(0, 100);
     me.ready = true;
     paintButton();
-    say('');
+    say(v.paused ? 'Đã bật thuyết minh tiếng Việt. Bấm phát video để nghe.' : RUNNING, { ms: 4000 });
     for (const [type, fn] of Object.entries(ON)) v.addEventListener(type, fn);
     me.next = VLDUB.locate(me.units, nowMs());
     if (!inAd()) duck();
@@ -299,7 +307,7 @@
   function release() {
     if (!S.hold || S.locked) return;
     S.hold = '';
-    say('');
+    if (!S.open) say(''); // đang phát tiếng gốc thì giữ dòng lý do
     playOn();
   }
 
@@ -342,10 +350,11 @@
     }
   };
 
-  function openOriginal() {
+  /** Tạm phát tiếng gốc đủ to, luôn kèm lý do; có câu đọc được thì tự quay lại thuyết minh */
+  function openOriginal(why = S.aiFails ? `${S.aiErr} Đang tự thử lại…` : 'Dịch chưa kịp, đang phát tiếng gốc…') {
     S.open = true;
     unduck();
-    say('Dịch chưa kịp, đang phát tiếng gốc…');
+    say(why);
   }
 
   /* ---------- vòng lặp chính ---------- */
@@ -388,6 +397,7 @@
     if (S.dead.has(u.id)) { S.next++; return; } // không dịch được đoạn này: để tiếng gốc chạy qua
     const vi = S.vi.get(u.id);
     if (!vi) {
+      if (S.aiFails >= AI_TRIES) return failWith(S.aiErr, { retry: true }); // đã đọc hết phần dịch xong mà AI vẫn lỗi
       if (S.open) { if (t > u.s + u.d * 500) S.next++; return; }
       if (S.hold || t >= u.s - 60) wait('translate');
       return;
@@ -434,16 +444,19 @@
       cur.timers.forEach(clearTimeout);
       S.cur = null;
       speechSynthesis.cancel();
+      if (cur.slow) say('');
       if (code === 'not-allowed') return failWith('Trình duyệt chưa cho phát tiếng. Bấm vào video một lần rồi bật lại nhé.');
       if (!tries && !cur.b1) return speak(u, vi, nowMs(), 1);
-      if (++S.fails >= 3) return failWith('Mất kết nối giọng đọc của Edge. Kiểm tra mạng rồi bật lại nhé.');
+      if (++S.fails >= 3) return failWith('Mất kết nối giọng đọc của Edge. Kiểm tra mạng rồi bật lại nhé.', { retry: true });
       setRate(S.rate);
+      openOriginal('Giọng đọc của Edge đang trục trặc, tạm phát tiếng gốc…');
       tick();
     };
 
     utt.onstart = () => {
       if (!mine() || cur.started) return;
       cur.started = performance.now();
+      if (!S.told) { S.told = true; say(RUNNING, { ms: 4000 }); } else if (cur.slow) say('');
       S.lag = S.lag * 0.7 + Math.min(1.5, (cur.started - cur.at) / 1000) * 0.3;
       const est = (vi.length / S.cps + (VLDUB.innerStops(vi) + 1) * VLDUB.PAUSE) / cur.rate;
       later(() => finish(true), est * 2200 + 4000); // phòng khi trình duyệt không báo gì nữa
@@ -460,6 +473,7 @@
     };
     utt.onend = () => finish(true);
     utt.onerror = (e) => broken(e.error);
+    later(() => { if (!cur.started) { cur.slow = true; say('Đang chờ giọng đọc của Edge…'); } }, 2500);
     later(() => { if (!cur.started) broken('timeout'); }, 6000);
     speechSynthesis.speak(utt);
   }
@@ -470,13 +484,28 @@
     S.cur = null;
     cur.timers.forEach(clearTimeout);
     speechSynthesis.cancel();
+    if (cur.slow && !cur.started) say('');
     setRate(S.rate);
   }
 
   /* ---------- dịch trước ---------- */
 
+  /** Số lượt dịch còn đang chạy tốt. Lượt đứng im mà sắp phải đọc: nhả các đoạn còn thiếu cho lượt khác xin lại (lượt cũ trả lời thì vẫn nhận) */
+  function busy() {
+    const soon = nowMs() + 30000;
+    let n = 0;
+    for (const st of S.streams) {
+      if (!st.slow && Date.now() - st.at > STALL && st.units.some((u) => !S.vi.has(u.id) && u.s < soon)) {
+        st.slow = true;
+        for (const u of st.units) if (S.asked.get(u.id) === st) S.asked.delete(u.id);
+      }
+      if (!st.slow) n++;
+    }
+    return n;
+  }
+
   function pump() {
-    if (S.streams.size >= 2 || Date.now() < S.waitUntil) return;
+    if (busy() >= 2 || S.streams.size >= 4 || Date.now() < S.waitUntil) return;
     const end = nowMs() + AHEAD * 1000 * Math.max(1, S.rate);
     const todo = [];
     for (let i = S.next; i < S.units.length && todo.length < (S.first ? 4 : 12); i++) {
@@ -493,19 +522,21 @@
 
   function runBatch(units) {
     const me = S;
-    const st = { units, port: null, over: false };
+    const st = { units, port: null, over: false, at: Date.now(), slow: false };
     const close = () => {
       if (st.over) return false;
       st.over = true;
       me.streams.delete(st);
-      for (const u of units) if (!me.vi.has(u.id)) me.asked.delete(u.id);
+      for (const u of units) if (!me.vi.has(u.id) && me.asked.get(u.id) === st) me.asked.delete(u.id);
       try { st.port && st.port.disconnect(); } catch (e) { /* cổng đã đóng */ }
       return true;
     };
     st.drop = close;
     const take = (rows) => {
       if (!Array.isArray(rows)) return;
-      for (const r of rows) if (r && typeof r.vi === 'string' && r.vi && units.some((u) => u.id === r.id)) me.vi.set(r.id, r.vi.slice(0, 1000));
+      st.at = Date.now();
+      for (const r of rows) if (r && typeof r.vi === 'string' && r.vi && !me.vi.has(r.id) && units.some((u) => u.id === r.id)) me.vi.set(r.id, r.vi.slice(0, 1000));
+      for (const x of [...me.streams]) if (x.slow && x.units.every((u) => me.vi.has(u.id))) x.drop(); // lượt khác đã trả đủ
       if (S === me) tick();
     };
     const done = (r) => {
@@ -514,7 +545,7 @@
         me.aiFails = 0;
         take(r.t);
         for (const u of units) {
-          if (me.vi.has(u.id)) continue;
+          if (me.vi.has(u.id) || me.asked.has(u.id)) continue; // còn trong asked: lượt khác đang xin lại
           if (me.retried.has(u.id)) me.dead.add(u.id); else me.retried.add(u.id); // thiếu thì xin lại đúng 1 lần
         }
         if (S === me) tick();
@@ -522,10 +553,14 @@
       }
       const code = r && r.code;
       if (code === 'auth' || code === 'no-key' || code === 'notfound') return failWith((r && r.error) || 'Không gọi được AI.', { settings: true });
-      if (++me.aiFails >= 3) return failWith((r && r.error) || 'Không gọi được AI để dịch.');
+      if (units.every((u) => me.vi.has(u.id) || me.asked.has(u.id))) return; // lượt khác đã lo phần này
+      // Không tắt ngay: phần đã dịch vẫn đọc tiếp, tick() chỉ tắt khi hết câu để đọc mà AI vẫn lỗi
+      me.aiFails++;
+      me.aiErr = (r && r.error) || 'Không gọi được AI để dịch.';
       me.waitUntil = Date.now() + 2000 * me.aiFails;
+      if (me.open) openOriginal();
     };
-    for (const u of units) me.asked.add(u.id);
+    for (const u of units) me.asked.set(u.id, st);
     me.streams.add(st);
     const prev = me.units.slice(Math.max(0, me.units.indexOf(units[0]) - 3), me.units.indexOf(units[0]))
       .filter((u) => me.vi.has(u.id)).map((u) => ({ en: u.en, vi: me.vi.get(u.id) }));
@@ -561,7 +596,7 @@
     });
   } catch (e) { /* extension vừa cập nhật */ }
 
-  document.addEventListener('yt-navigate-start', () => { if (S) stop(); });
+  document.addEventListener('yt-navigate-start', () => { if (S) stop(); else say(''); });
   document.addEventListener('yt-navigate-finish', () => { if (S && videoId() !== S.vid) stop(); attachButton(); });
   window.addEventListener('pagehide', () => stop());
   attachButton();

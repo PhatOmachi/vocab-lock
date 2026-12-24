@@ -146,12 +146,14 @@ Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nh
 
 1. Mở video trên `youtube.com`, bấm nút **VI** (bong bóng thoại) cạnh nút CC trên thanh điều khiển.
 2. Phụ đề tiếng Anh gốc của YouTube tự bật lên. AI của bạn dịch lời thoại thành văn nói, giọng Edge đọc khớp theo hình.
+   Nút **VI** nhấp nháy khi đang chuẩn bị, tô trắng khi đang bật; dòng trạng thái hiện ngay phía trên nút.
 3. Bấm **VI** lần nữa để tắt: âm lượng, tốc độ và phụ đề trở về như cũ. Chuyển sang video khác cũng tự tắt.
 
 Nên biết:
 
 - Người nói nhanh thì giọng Việt tự đọc nhanh hơn (tối đa 1,4 lần), vẫn không kịp thì video chậm lại một chút.
 - AI dịch trước khoảng 90 giây. Lúc mới bật hoặc vừa tua có thể phải chờ vài giây; quá 8 giây thì video phát tiếng gốc trước, có bản dịch thì đọc tiếp.
+- AI hoặc giọng Edge trục trặc giữa chừng thì phần đã dịch vẫn đọc tiếp, Vocab Lock tự thử lại và ghi rõ lý do trên màn hình. AI lỗi liên tục khoảng 1 phút thì thuyết minh mới tắt, kèm nút **Bật lại**.
 - Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy, xem lại không tốn token hay tiền nghe.
 - Chỉ dùng cho video nói tiếng Anh. Chưa hỗ trợ livestream, Shorts, video nhúng ở trang khác.
 
