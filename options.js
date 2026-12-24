@@ -349,7 +349,8 @@ function fillSettingsForm() {
   $('#sNoThink').checked = s.aiNoThink !== false;
   $('#sVoice').checked = !!s.voiceAnswer;
   $('#dgVoice').value = s.deepgramVoice || 'aura-2-thalia-en';
-  for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).value = String(s[id]);
+  for (const id of ['dubVoice', 'dubOrigVolume', 'dubRate', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).value = String(s[id]);
+  $('#dubMaxField').hidden = s.dubRate > 0;
   for (const id of ['dubCapEn', 'dubCapVi']) $('#' + id).checked = s[id];
   capDemo.style(s);
   capDemo.show(demoCap, s.dubCapVi ? 'Phụ đề sẽ trông như thế này.' : '');
@@ -395,6 +396,7 @@ async function saveSettings(patch = {}) {
     deepgramVoice: $('#dgVoice').value || 'aura-2-thalia-en',
     dubVoice: $('#dubVoice').value || base.dubVoice,
     dubOrigVolume: $('#dubOrigVolume').value || base.dubOrigVolume,
+    dubRate: $('#dubRate').value || base.dubRate,
     dubMaxRate: $('#dubMaxRate').value || base.dubMaxRate,
     dubCapEn: $('#dubCapEn').checked,
     dubCapVi: $('#dubCapVi').checked,
@@ -486,7 +488,7 @@ for (const [id, tr] of Object.entries(TRANSLATE_TRIGGERS)) {
 }
 
 // Dropdown kiểu Atlassian thay cho select / datalist mặc định của trình duyệt
-for (const id of ['lPreset', 'lFormat', 'dubPreset', 'dubFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapSize', 'dubCapAlign']) UISelect.enhance($('#' + id));
+for (const id of ['lPreset', 'lFormat', 'dubPreset', 'dubFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubRate', 'dubMaxRate', 'dubCapSize', 'dubCapAlign']) UISelect.enhance($('#' + id));
 
 const baseOf = (u) => String(u || '').trim().replace(/\/+$/, '');
 const isLocalUrl = (u) => {
@@ -797,7 +799,7 @@ for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', 
 for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tQuickAi', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
 
 /* ---------- Thuyết minh YouTube ---------- */
-for (const id of ['dubOrigVolume', 'dubMaxRate', 'dubCapEn', 'dubCapVi', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).addEventListener('change', () => saveSettings());
+for (const id of ['dubOrigVolume', 'dubRate', 'dubMaxRate', 'dubCapEn', 'dubCapVi', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).addEventListener('change', () => saveSettings());
 $('#dubVoice').addEventListener('change', () => {
   renderDubVoice();
   if ($('#dubVoice').value !== 'tts' || ttsCfg.ready) return saveSettings();

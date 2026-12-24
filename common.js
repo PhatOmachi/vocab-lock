@@ -34,7 +34,8 @@ var VL = (() => {
     dubVoice: 'edge-female',        // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh, 'tts' = máy chủ TTS của người dùng
     dubEdgeVoice: 'edge-female',    // Thuyết minh: giọng Edge đọc thay khi máy chủ TTS lỗi (= giọng Edge chọn gần nhất)
     dubOrigVolume: 15,              // Thuyết minh: % âm lượng tiếng gốc (0–50)
-    dubMaxRate: 1.4,                // Thuyết minh: tốc độ đọc tối đa (1–2)
+    dubRate: 0,                     // Thuyết minh: tốc độ đọc người dùng chọn (0.5–2); 0 = tự động theo hình
+    dubMaxRate: 1.4,                // Thuyết minh: đọc nhanh nhất bao nhiêu khi để tự động (1–2)
     dubCapEn: true,                 // Phụ đề của Vocab Lock trên YouTube: dòng tiếng Anh
     dubCapVi: false,                // như trên: dòng tiếng Việt (bật tắt độc lập với dòng tiếng Anh)
     dubCapFont: '',                 // Phụ đề khi thuyết minh: tên phông trên máy; '' = theo YouTube
@@ -129,6 +130,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     else if (out.dubEdgeVoice !== 'edge-male') out.dubEdgeVoice = 'edge-female';
     const num = (v, lo, hi, def) => (v !== '' && v != null && Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : def);
     out.dubOrigVolume = num(out.dubOrigVolume, 0, 50, 15);
+    out.dubRate = Number(out.dubRate) ? num(out.dubRate, 0.5, 2, 0) : 0;
     out.dubMaxRate = num(out.dubMaxRate, 1, 2, 1.4);
     out.dubCapEn = out.dubCapEn !== false;
     out.dubCapVi = out.dubCapVi === true;

@@ -229,18 +229,19 @@ var VLDUB = (() => {
   /** Số chỗ nghỉ cuối câu nằm giữa đoạn */
   const innerStops = (vi) => (String(vi).trim().match(/[.?!…]+["'”’)]*\s+(?=\S)/g) || []).length;
 
-  /** Giọng được đọc nhanh nhất bao nhiêu; người xem tua nhanh video thì nới thêm */
-  const topRate = (maxRate, rate) => (rate > 1 ? Math.min(2, maxRate * rate) : maxRate);
+  /** Tốc độ giọng khi người xem tua nhanh video: nhanh theo, tối đa 2x */
+  const withVideo = (voice, rate) => (rate > 1 ? Math.min(2, voice * rate) : voice);
 
   /**
    * Chọn tốc độ giọng và tốc độ video cho một đoạn.
    * win: giây video tới đoạn kế; late: giây thật đã trễ; rate: tốc độ người xem chọn.
    * need: số giây đọc ở 1x nếu đã biết (âm thanh tạo sẵn), không thì ước theo số chữ; gap: khoảng hở trước đoạn kế.
+   * fixed: tốc độ đọc người dùng chọn, câu nào cũng đọc đúng mức đó; 0 = tự động, vừa thì 1x, thiếu thời gian thì nhanh dần tới maxRate.
    * Trả { voice, video, over } — over = số giây thật vẫn bị lố sau khi đã tăng/giảm hết mức.
    */
-  function planSpeech({ vi, win, rate = 1, late = 0, cps = CPS, maxRate = 1.4, gap = PAUSE, need = String(vi || '').length / cps + innerStops(vi) * PAUSE }) {
+  function planSpeech({ vi, win, rate = 1, late = 0, cps = CPS, fixed = 0, maxRate = 1.4, gap = PAUSE, need = String(vi || '').length / cps + innerStops(vi) * PAUSE }) {
     const avail = Math.max(0.5, win / rate - Math.max(0, late) - gap);
-    const voice = Math.min(topRate(maxRate, rate), Math.max(1, need / avail));
+    const voice = fixed ? withVideo(fixed, rate) : Math.min(withVideo(maxRate, rate), Math.max(1, need / avail));
     const left = need / voice;
     const video = left > avail * 1.02 ? rate * Math.max(MIN_VIDEO, avail / left) : rate;
     return { voice: Math.round(voice * 100) / 100, video: Math.round(video * 100) / 100, over: Math.max(0, left - avail * (rate / video)) };
@@ -252,6 +253,6 @@ var VLDUB = (() => {
     return m ? m.index : 0;
   }
 
-  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, settle, capLines, captionAt, viAt, bareWord, barePhrase, locate, playing, innerStops, topRate, planSpeech, lastWordAt };
+  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, settle, capLines, captionAt, viAt, bareWord, barePhrase, locate, playing, innerStops, planSpeech, lastWordAt };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = VLDUB;

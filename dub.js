@@ -31,7 +31,7 @@
   const NO_SOUND = 'Trình duyệt chưa cho phát tiếng. Bấm vào video một lần rồi bật lại nhé.';
 
   let S = null;              // phiên đang chạy
-  let maxRate = 0;           // mức 'Tốc độ đọc tối đa' đã lưu, để bảng hiện đúng cả khi chưa có phiên nào
+  let readRate = 0;          // tốc độ đọc đã lưu (0 = tự động), để bảng hiện đúng cả khi chưa có phiên nào
   let btn = null, host = null, note = null, noteText = '', noteTimer = 0;
 
   const $ = (sel) => document.querySelector(sel);
@@ -102,9 +102,9 @@
       // Chưa chạy gì thì phụ đề tiếng Anh trên màn hình là của chính YouTube, công tắc này đi theo nút CC
       { id: 'en', text: 'EN', label: 'Phụ đề tiếng Anh', on: () => (S ? S.cfg.dubCapEn && !ccOff() : ccOn()), run: setEn },
       { id: 'vi', text: 'VI', label: 'Phụ đề tiếng Việt', on: () => !!S && S.cfg.dubCapVi && !ccOff(), run: setVi },
-      { id: 'rate', icon: 'clock', label: 'Tốc độ đọc tối đa', value: () => (S ? S.cfg.dubMaxRate : maxRate), pick: setMaxRate,
-        options: [1.2, 1.4, 1.6, 1.8, 2].map((x) => [x, `${String(x).replace('.', ',')}×${x === 1.4 ? ' (mặc định)' : ''}`]),
-        hint: 'Giọng Việt đọc không kịp hình thì tự tăng tốc, nhiều nhất tới mức này.' },
+      { id: 'rate', icon: 'clock', label: 'Tốc độ đọc', value: () => (S ? S.cfg.dubRate : readRate), pick: setReadRate,
+        options: [[0, 'Tự động'], ...[0.8, 1, 1.2, 1.4, 1.6, 1.8, 2].map((x) => [x, `${String(x).replace('.', ',')}×`])],
+        hint: 'Tự động thì giọng nhanh chậm theo hình. Chọn mức chậm thì video có lúc dừng lại chờ đọc xong.' },
       { id: 'more', icon: 'sliders', label: 'Cài đặt thuyết minh và phụ đề', run() { menu.close(); bg({ type: 'openOptions', page: 'dub' }); } }
     ],
     onSize() { paint(); placeNote(); }
@@ -141,13 +141,12 @@
     showCaps(on);
   }
 
-  /** Câu đang đọc cũng đổi theo ngay, nếu mức mới làm nó nhanh lên hoặc chậm lại */
-  function setMaxRate(x) {
-    const old = S && S.cfg.dubMaxRate, cur = S && S.cur;
-    maxRate = x;
-    savePref({ dubMaxRate: x });
-    if (!cur || cur.tail || x === old) return;
-    if (x > old ? cur.rate < VLDUB.topRate(old, S.rate) - 0.01 : cur.rate <= VLDUB.topRate(x, S.rate)) return;
+  /** Câu đang đọc cũng đổi theo ngay: đọc nốt phần còn lại ở tốc độ mới */
+  function setReadRate(x) {
+    const same = !!S && S.cfg.dubRate === x;
+    readRate = x;
+    savePref({ dubRate: x });
+    if (!S || !S.cur || S.cur.tail || same) return;
     keepRest();
     tick();
   }
@@ -743,12 +742,12 @@
     S.next = S.units.indexOf(u) + 1;
     const nx = S.units[S.next], rate = S.rate;
     const win = ((nx ? nx.s : u.s + u.d * 1000) - from) / 1000;
-    const plan = VLDUB.planSpeech({ need: clip.z - pos, gap: 0.2, win, rate, late: (t - from) / 1000 / rate, maxRate: S.cfg.dubMaxRate });
+    const plan = VLDUB.planSpeech({ need: clip.z - pos, gap: 0.2, win, rate, late: (t - from) / 1000 / rate, fixed: S.cfg.dubRate, maxRate: S.cfg.dubMaxRate });
     const audio = new Audio(clip.url);
     audio.defaultPlaybackRate = audio.playbackRate = plan.voice; // trình duyệt giữ nguyên cao độ khi đổi tốc độ
     audio.volume = voiceVol();
     audio.currentTime = pos;
-    const cur = S.cur = { u, vi, clip, audio, rate: plan.voice, timers: [] };
+    const cur = S.cur = { u, vi, clip, audio, timers: [] };
     S.noHold = false;
     setRate(plan.video);
     const later = (fn, ms) => cur.timers.push(setTimeout(() => { if (S && S.cur === cur) fn(); }, ms));
@@ -784,7 +783,7 @@
     S.next = S.units.indexOf(u) + 1;
     const nx = S.units[S.next], rate = S.rate;
     const win = ((nx ? nx.s : u.s + u.d * 1000) - from) / 1000;
-    const plan = VLDUB.planSpeech({ vi, win, rate, late: (t - from) / 1000 / rate, cps: S.cps, maxRate: S.cfg.dubMaxRate });
+    const plan = VLDUB.planSpeech({ vi, win, rate, late: (t - from) / 1000 / rate, cps: S.cps, fixed: S.cfg.dubRate, maxRate: S.cfg.dubMaxRate });
     const utt = new SpeechSynthesisUtterance(vi);
     utt.voice = S.voice;
     utt.lang = 'vi-VN';
@@ -971,7 +970,7 @@
   try {
     chrome.storage.onChanged.addListener((c, area) => {
       if (area !== 'local') return;
-      if (c.settings) maxRate = VL.normSettings(c.settings.newValue).dubMaxRate;
+      if (c.settings) readRate = VL.normSettings(c.settings.newValue).dubRate;
       if (!S) { if (c.settings) menu.paint(); return; }
       if (c.pendingQuiz) {
         S.locked = !!c.pendingQuiz.newValue;
@@ -989,8 +988,7 @@
         VL.viVoice(S.cfg.dubEdgeVoice, 0).then((v) => { if (S === me && v) me.voice = v; });
       }
     });
-    maxRate = VL.normSettings().dubMaxRate;
-    chrome.storage.local.get('settings').then((d) => { maxRate = VL.normSettings(d.settings).dubMaxRate; menu.paint(); }).catch(() => {});
+    chrome.storage.local.get('settings').then((d) => { readRate = VL.normSettings(d.settings).dubRate; menu.paint(); }).catch(() => {});
   } catch (e) { /* extension vừa cập nhật */ }
 
   document.addEventListener('yt-navigate-start', () => { menu.close(); if (S) stop(); else say(''); });

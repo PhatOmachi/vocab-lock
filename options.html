@@ -391,9 +391,14 @@
               <div class="tf"><select id="dubOrigVolume"><option value="0">Tắt hẳn</option><option value="8">8%</option><option value="15">15% (mặc định)</option><option value="25">25%</option><option value="40">40%</option></select></div>
             </div>
             <div class="field" style="max-width:360px">
-              <label class="flabel" for="dubMaxRate">Tốc độ đọc tối đa</label>
+              <label class="flabel" for="dubRate">Tốc độ đọc</label>
+              <div class="tf"><select id="dubRate"><option value="0">Tự động, nhanh chậm theo hình (mặc định)</option><option value="0.8">0.8 lần</option><option value="1">1 lần</option><option value="1.2">1.2 lần</option><option value="1.4">1.4 lần</option><option value="1.6">1.6 lần</option><option value="1.8">1.8 lần</option><option value="2">2 lần</option></select></div>
+              <div class="helper">Chọn một mức thì câu nào cũng đọc đúng mức đó; mức chậm thì video có lúc dừng lại chờ đọc xong. Đang xem thì đổi được ngay trong bảng của nút <strong>VI</strong>.</div>
+            </div>
+            <div class="field" id="dubMaxField" style="max-width:360px">
+              <label class="flabel" for="dubMaxRate">Nhanh nhất khi để tự động</label>
               <div class="tf"><select id="dubMaxRate"><option value="1.2">1.2 lần</option><option value="1.4">1.4 lần (mặc định)</option><option value="1.6">1.6 lần</option><option value="1.8">1.8 lần</option><option value="2">2 lần</option></select></div>
-              <div class="helper">Giọng Việt đọc không kịp hình thì tự tăng tốc tới mức này; vẫn không kịp thì video chậm lại một chút. Đang xem mà thấy giọng bị trễ thì tăng lên ngay trong bảng của nút <strong>VI</strong>.</div>
+              <div class="helper">Giọng Việt đọc không kịp hình thì tự tăng tốc tới mức này; vẫn không kịp thì video chậm lại một chút.</div>
             </div>
           </div>
 
