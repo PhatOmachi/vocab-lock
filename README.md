@@ -179,7 +179,8 @@ Cài đặt nằm ở tab **Quản lý → Thuyết minh YouTube**:
 3. Chọn **Model** và **Tên giọng**, ví dụ `gemini/gemini-3.1-flash-tts-preview` và `Sadachbia`. Tên giọng đã nằm trong tên model thì để trống ô giọng.
 4. Bấm **Lưu & nghe thử**. Nghe được câu thử thì giọng mới được lưu và dùng ngay.
 
-- Mỗi câu thoại là một lượt gọi, video 10 phút khoảng 80 lượt. Vocab Lock tạo trước 45 giây, mỗi lúc 2 câu.
+- Mỗi câu thoại là một lượt gọi, video 10 phút khoảng 80 lượt. Vocab Lock tạo trước 90 giây, mỗi lúc 2 câu.
+- Máy chủ tạo giọng chậm hơn người nói thì video dừng một lần lúc bắt đầu (và sau khi tua), tối đa khoảng 25 giây, để tạo sẵn giọng rồi đọc liền mạch. Máy chủ càng nhanh thì càng ít phải chờ.
 - Hết lượt, máy chủ lỗi hoặc chờ quá 7 giây thì giọng Edge đọc thay, lát sau tự thử lại máy chủ.
 - 240 câu gần nhất (khoảng 3 video 10 phút) được giữ trên máy, tua lại hay xem lại không tốn thêm lượt.
 

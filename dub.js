@@ -12,7 +12,8 @@
   const BATCH = 15;          // số đoạn tối đa một lượt (background.js cũng chỉ nhận chừng này)
   const HOLD_MAX = 8000;     // giữ hình chờ bản dịch tối đa (ms)
   const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ Deepgram nghe
-  const VOICE_MAX = 7000;    // giữ hình chờ máy chủ TTS tối đa (ms), lâu hơn thì giọng Edge đọc câu đó
+  const LEAD_TTS = 100;      // như LEAD, khi dùng máy chủ TTS: dịch phải đi trước phần tạo giọng (AHEAD của dub-tts.js)
+  const FILL_MAX = 25000;    // dừng hình tạo dự trữ giọng tối đa (ms), rồi đọc tới đâu hay tới đó
   const HOLD_TEXT = { translate: 'Đang dịch…', listen: 'Đang nghe video…', voice: 'Đang tạo giọng đọc…', speech: '' };
   const LATE_MAX = 2;        // giọng trễ hình quá số giây này thì giữ hình
   const STALL = 7000;        // lượt dịch im quá số ms này mà sắp phải đọc thì xin lại ở lượt khác
@@ -162,7 +163,7 @@
     if (!v || !vid || S) return;
     const me = S = {
       vid, v, ear: null, cap: null, peek: null, rest: null, ready: false, units: [], vi: new Map(), asked: new Map(), retried: new Set(), dead: new Set(), streams: new Set(),
-      next: 0, cur: null, hold: '', holdAt: 0, open: false, ad: false, locked: false, first: true, noHold: false, selfPlay: false,
+      next: 0, cur: null, hold: '', holdAt: 0, fill: true, open: false, ad: false, locked: false, first: true, noHold: false, selfPlay: false,
       base: v.volume, setVol: v.volume, rate: v.playbackRate, setRate: v.playbackRate,
       cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, aiErr: '', batch: BATCH, told: false, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, tts: null, ttsRev: 0, timer: 0
     };
@@ -371,7 +372,8 @@
     if (S.open) return;
     if (!S.hold) return hold(why);
     if (S.hold !== why) { S.hold = why; if (why === 'voice') S.holdAt = Date.now(); say(HOLD_TEXT[why]); }
-    if (Date.now() - S.holdAt > (S.ear ? HOLD_MAX_EAR : HOLD_MAX)) { S.hold = ''; openOriginal(); playOn(); }
+    // Chờ giọng: tick() và S.tts.stuck lo chuyện chờ quá lâu
+    if (why !== 'voice' && Date.now() - S.holdAt > (S.ear ? HOLD_MAX_EAR : HOLD_MAX)) { S.hold = ''; openOriginal(); playOn(); }
   }
   /** Tự phát tiếp: đánh dấu để sự kiện 'play' không bị hiểu là người xem bấm (sẽ làm nhảy mất đoạn) */
   function playOn() {
@@ -385,10 +387,26 @@
     playOn();
   }
 
+  const lead = () => (S.tts ? LEAD_TTS : LEAD);
+
+  /**
+   * Có cần dừng để tạo dự trữ giọng không. Máy chủ chậm hơn người nói thì đọc ngay sẽ hụt sau mỗi câu,
+   * nên gom lại chờ một lần cho đủ. Chỉ xét lúc bắt đầu đọc, sau khi tua, và khi đã phải dừng vì hụt.
+   */
+  function filling(t) {
+    if (S.hold !== 'voice' && !S.fill) return false;
+    const held = S.hold === 'voice' ? Date.now() - S.holdAt : 0, left = Math.min(FILL_MAX - held, S.tts.short(S.units, S.next, S.vi, t, S.dead, S.rate));
+    if (left <= 300 || S.tts.stuck || S.tts.resting || S.tts.off || S.noHold) return S.fill = false;
+    const sec = Math.ceil(left / 1000);
+    wait('voice');
+    if (S.fillSec !== sec) say(`Đang tạo sẵn giọng đọc, còn khoảng ${S.fillSec = sec} giây…`);
+    return true;
+  }
+
   const ON = {
     pause() { if (S && !S.hold && !S.ad && S.v.paused && !S.v.ended) keepRest(); },
     play() {
-      if (!S || S.ad) return;
+      if (!S || S.ad || S.v.paused) return; // vừa phát đã bị dừng lại ngay để chờ: sự kiện tới muộn, không phải người xem bấm
       if (S.selfPlay) { S.selfPlay = false; return; }
       if (S.peek) { S.peek.resume = false; endPeek(); } // đang tra từ mà người xem bấm phát: thôi tra
       if (S.aiFails >= AI_TRIES) S.aiFails = 0; // dừng một lúc rồi xem tiếp: cho AI cơ hội mới
@@ -405,11 +423,12 @@
       cancelSpeech();
       S.hold = '';
       S.rest = null;
+      S.fill = true;
       S.next = VLDUB.locate(S.units, nowMs());
       if (S.open) { S.open = false; duck(); }
       say('');
       // Bỏ các lô đang dịch cho đoạn không còn cần
-      const a = nowMs() - 5000, z = nowMs() + (LEAD + WINDOW) * 1000;
+      const a = nowMs() - 5000, z = nowMs() + (lead() + WINDOW) * 1000;
       for (const st of [...S.streams]) if (!st.units.some((u) => u.s >= a && u.s <= z)) st.drop();
       if (held && !S.locked) playOn();
     },
@@ -477,6 +496,7 @@
     if (!u) { if (S.hold) release(); return; }
     if (S.hold && !S.v.muted && !S.vi.has(u.id) && !S.dead.has(u.id) && u.s - t < 4000) return wait('translate'); // sắp phải chờ dịch, giữ luôn cho khỏi giật
     const made = S.tts ? S.tts.status(u.id) : 'no'; // âm thanh từ máy chủ TTS của câu này
+    if (made === 'ok' && !S.v.muted && !S.open && t >= u.s - 60 && filling(t)) return;
     if (t < u.s - (made === 'ok' ? 0.05 : Math.min(1, S.lag)) * 1000 * S.rate) { if (S.hold) release(); return; } // gọi sớm để bù lúc Edge tải giọng
     if (S.v.muted) { if (S.hold) release(); if (t > u.s) S.next++; return; }
     if (S.dead.has(u.id)) { openOriginal('Có câu AI không dịch được, tạm phát tiếng gốc…'); S.next++; return; }
@@ -487,9 +507,11 @@
       if (S.hold || t >= u.s - 60) wait('translate');
       return;
     }
-    if (made === 'soon' && !(S.voice && (S.tts.resting || (S.hold === 'voice' && Date.now() - S.holdAt > VOICE_MAX)))) {
+    const slow = made === 'soon' && (S.tts.resting || S.tts.stuck); // máy chủ đang nghỉ hoặc đứng: giọng Edge đọc thay, không có thì tiếng gốc
+    if (made === 'soon' && !(S.voice && slow)) {
       if (S.open) { if (t > u.s + u.d * 500) S.next++; return; }
-      if (S.hold || t >= u.s - 60) wait('voice');
+      if (slow) { openOriginal('Máy chủ TTS chưa trả lời, tạm phát tiếng gốc…'); if (S.hold) release(); return; }
+      if ((S.hold || t >= u.s - 60) && !filling(t)) wait('voice');
       return;
     }
     if (made === 'no' && !S.voice) {
@@ -664,14 +686,14 @@
   }
 
   function pump() {
-    if (S.tts && !S.v.muted) S.tts.feed(S.units, S.next, S.vi, nowMs(), S.dead);
+    if (S.tts && !S.v.muted) S.tts.feed(S.units, S.next, S.vi, nowMs(), S.dead, S.open);
     if (busy() >= 2 || S.streams.size >= 4 || S.aiFails >= AI_TRIES || Date.now() < S.waitUntil) return;
     const sec = 1000 * Math.max(1, S.rate);
     const lacks = (u) => !S.vi.has(u.id) && !S.asked.has(u.id) && !S.dead.has(u.id);
     let i = S.next;
     while (i < S.units.length && !lacks(S.units[i])) i++;
     const from = S.units[i];
-    if (!from || from.s > nowMs() + LEAD * sec) return;
+    if (!from || from.s > nowMs() + lead() * sec) return;
     // Các đoạn liền nhau trong một cửa sổ; lượt đầu tiên ngắn để có tiếng sớm, lượt kế được xin ngay sau đó
     const todo = [], most = Math.min(S.batch, S.first ? 4 : BATCH);
     while (i < S.units.length && todo.length < most && S.units[i].s < from.s + WINDOW * sec && lacks(S.units[i])) todo.push(S.units[i++]);

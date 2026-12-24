@@ -1275,10 +1275,10 @@ async function dubTts(m) {
     box = await caches.open('vl-tts');
     key = await ttsKey(c, text);
     const hit = m.fresh ? null : await box.match(key);
-    if (hit) return { ok: true, b64: bufToB64(await hit.arrayBuffer()), type: hit.headers.get('content-type') || 'audio/mpeg' };
+    if (hit) return { ok: true, saved: true, b64: bufToB64(await hit.arrayBuffer()), type: hit.headers.get('content-type') || 'audio/mpeg' };
   } catch (e) { box = null; }
   try {
-    const r = await ttsSay(c, text);
+    const r = await ttsSay(c, text, 60000); // máy chủ tự chạy hay làm từng câu một, câu sau phải xếp hàng
     if (box) {
       try {
         await box.put(key, new Response(Uint8Array.from(atob(r.b64), (x) => x.charCodeAt(0)), { headers: { 'content-type': r.type } }));
