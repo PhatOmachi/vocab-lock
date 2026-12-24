@@ -149,6 +149,7 @@ Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nh
 1. Mở video trên `youtube.com`, bấm nút **VI** (bong bóng thoại) cạnh nút CC trên thanh điều khiển.
 2. Phụ đề song ngữ hiện trên video: dòng tiếng Anh có gạch chân từ đang được nói, dòng tiếng Việt nằm ngay dưới. AI của bạn dịch lời thoại thành văn nói, giọng Edge đọc khớp theo hình.
    Nút **VI** nhấp nháy khi đang chuẩn bị, tô trắng khi đang bật; dòng trạng thái hiện ngay phía trên nút.
+   Nút **EN/VI** bên trái nút VI bật tắt dòng tiếng Việt trong phụ đề, chỉ hiện khi đang thuyết minh; lựa chọn được nhớ cho các video sau.
 3. Bấm **VI** lần nữa để tắt: âm lượng, tốc độ và phụ đề trở về như cũ. Chuyển sang video khác cũng tự tắt.
 
 **Tra từ ngay trên phụ đề:** đưa chuột vào một từ thì video dừng và hộp dịch nhanh (giống **Alt + W**) hiện nghĩa của từ đó. Rê sang từ khác thì đổi theo; rời chuột khỏi cả từ lẫn hộp dịch thì video chạy tiếp, giọng Việt đọc nốt câu đang dở. Đang xem **Chi tiết** hoặc đang **Lưu** từ thì video chờ tới khi bạn đóng hộp. Dùng được cả khi xem toàn màn hình.

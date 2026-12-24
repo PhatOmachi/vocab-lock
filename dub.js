@@ -25,7 +25,7 @@
   const NOT_ENGLISH = 'Video này không nói tiếng Anh nên chưa thuyết minh được.';
 
   let S = null;              // phiên đang chạy
-  let btn = null, host = null, note = null, noteTimer = 0;
+  let btn = null, langBtn = null, host = null, note = null, noteTimer = 0;
 
   const $ = (sel) => document.querySelector(sel);
   const player = () => document.getElementById('movie_player');
@@ -47,12 +47,11 @@
     return n;
   }
 
-  function makeButton() {
+  /** Nút trên thanh điều khiển. draw: { box: khung, text: [[y, cỡ chữ, chữ]] } trong ô 24x24; đang bật thì có gạch đỏ bên dưới */
+  function playerButton(cls, draw, onClick) {
     const b = el('button');
-    b.className = 'ytp-button vl-dub-btn';
+    b.className = `ytp-button ${cls}`;
     b.type = 'button';
-    b.title = LABEL;
-    b.setAttribute('aria-label', LABEL);
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
     const add = (tag, attrs, text) => {
@@ -64,28 +63,40 @@
     };
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.style.cssText = 'display:block;margin:auto;width:24px;height:24px;pointer-events:none';
-    // Bong bóng thoại có chữ VI: tô đặc và có gạch dưới khi đang bật, nhấp nháy khi đang chuẩn bị
-    b.vlBox = add('path', { d: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', fill: 'none', stroke: '#fff', 'stroke-width': '1.8', 'stroke-linejoin': 'round' });
-    b.vlText = add('text', { x: '12', y: '13.7', 'text-anchor': 'middle', fill: '#fff', 'font-size': '8.5', 'font-weight': '700', 'font-family': 'Roboto, Arial, sans-serif' }, 'VI');
+    const text = (y, size, t) => add('text', { x: '12', y, 'text-anchor': 'middle', fill: '#fff', 'font-size': size, 'font-weight': '700', 'font-family': 'Roboto, Arial, sans-serif' }, t);
+    b.vlBox = add('path', { d: draw.box, fill: 'none', stroke: '#fff', 'stroke-width': '1.8', 'stroke-linejoin': 'round' });
+    b.vlText = draw.text.map((a) => text(...a));
     b.vlBar = add('rect', { x: '4', y: '21.6', width: '16', height: '2.2', rx: '1.1', fill: '#f03' });
     b.append(svg);
     b.vlSvg = svg;
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       b.blur(); // để phím cách vẫn điều khiển video
-      if (S) stop(); else start();
+      onClick();
     });
     return b;
   }
 
+  // Bong bóng thoại có chữ VI: nhấp nháy khi đang chuẩn bị. Khung hai dòng EN / VI: phụ đề song ngữ
+  const makeButton = () => playerButton('vl-dub-btn', { box: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', text: [['13.7', '8.5', 'VI']] }, () => { if (S) stop(); else start(); });
+  const makeLangButton = () => playerButton('vl-dub-lang', { box: 'M5 2.4h14a2 2 0 0 1 2 2v13.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4.4a2 2 0 0 1 2-2z', text: [['10', '7.4', 'EN'], ['17.4', '7.4', 'VI']] }, toggleLang);
+
+  function lightUp(b, on, bar, label) {
+    b.setAttribute('aria-pressed', String(bar));
+    b.vlBar.style.display = bar ? '' : 'none';
+    b.vlBox.setAttribute('fill', on ? '#fff' : 'none');
+    for (const t of b.vlText) t.setAttribute('fill', on ? '#0f0f0f' : '#fff');
+    if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); }
+  }
+
   function paintButton() {
-    if (!btn) return;
+    if (!btn || !langBtn) return;
     const st = !S ? 'off' : S.ready ? 'on' : 'loading';
     btn.dataset.state = st;
-    btn.setAttribute('aria-pressed', st === 'off' ? 'false' : 'true');
-    btn.vlBar.style.display = st === 'off' ? 'none' : '';
-    btn.vlBox.setAttribute('fill', st === 'on' ? '#fff' : 'none');
-    btn.vlText.setAttribute('fill', st === 'on' ? '#0f0f0f' : '#fff');
+    lightUp(btn, st === 'on', st !== 'off', LABEL);
+    const both = !!S && S.cfg.dubCapLang !== 'en';
+    langBtn.style.display = st === 'on' ? '' : 'none'; // phụ đề của Vocab Lock chỉ có khi đang thuyết minh
+    lightUp(langBtn, both, both, both ? 'Phụ đề song ngữ đang bật, bấm để chỉ hiện tiếng Anh (Vocab Lock)' : 'Bật phụ đề song ngữ Anh – Việt (Vocab Lock)');
     if (btn.vlPulse) { btn.vlPulse.cancel(); btn.vlPulse = null; }
     if (st === 'loading') btn.vlPulse = btn.vlSvg.animate({ opacity: [1, 0.3, 1] }, { duration: 1100, iterations: Infinity });
   }
@@ -93,12 +104,13 @@
   function attachButton() {
     if (!alive()) return;
     if (!videoId()) return;
-    if (btn && btn.isConnected) return;
+    if (btn && btn.isConnected && langBtn.isConnected) return;
     const cc = $('#movie_player .ytp-subtitles-button');
     const bar = cc ? cc.parentNode : $('#movie_player .ytp-right-controls');
     if (!bar) return;
-    if (!btn) btn = makeButton();
+    if (!btn) { btn = makeButton(); langBtn = makeLangButton(); }
     bar.insertBefore(btn, cc || bar.firstChild);
+    bar.insertBefore(langBtn, btn); // bên trái, để nút VI không xê dịch dưới con trỏ khi nút này hiện ra
     paintButton();
   }
 
@@ -301,11 +313,27 @@
     if (css) css.remove();
   }
 
+  /** Người xem tắt phụ đề bằng nút CC của YouTube thì phụ đề ở đây ẩn theo */
+  function ccOff() {
+    const cc = $('#movie_player .ytp-subtitles-button');
+    return !S.ear && !!cc && cc.getAttribute('aria-pressed') === 'false';
+  }
+
+  /** Bật / tắt dòng tiếng Việt. Ghi vào cài đặt nên video sau và trang cài đặt cũng theo */
+  function toggleLang() {
+    if (!S || !alive()) return;
+    const dubCapLang = S.cfg.dubCapLang === 'en' ? 'both' : 'en';
+    S.cfg = { ...S.cfg, dubCapLang };
+    if (S.cap) S.cap.style(S.cfg);
+    paintButton();
+    paintCaption();
+    if (ccOff()) say('Phụ đề đang tắt, bấm nút CC để hiện.', { ms: 4000 });
+    chrome.storage.local.get('settings').then((d) => chrome.storage.local.set({ settings: { ...VL.normSettings(d.settings), dubCapLang } })).catch(() => {});
+  }
+
   function paintCaption() {
     if (!S || !S.cap || S.peek) return; // đang tra từ: giữ nguyên dòng
-    const cc = $('#movie_player .ytp-subtitles-button');
-    const off = !S.ear && cc && cc.getAttribute('aria-pressed') === 'false'; // người xem tắt phụ đề (CC) thì ẩn theo
-    const cap = off || inAd() ? null : VLDUB.captionAt(S.units, nowMs());
+    const cap = ccOff() || inAd() ? null : VLDUB.captionAt(S.units, nowMs());
     S.cap.show(cap, cap && S.cfg.dubCapLang !== 'en' ? VLDUB.viAt(cap, S.vi.get(cap.unit.id)) : '');
   }
 
@@ -777,6 +805,7 @@
       if (c.aiCaps && S.ready) { S.caps = c.aiCaps.newValue || {}; pickVoice(); }
       if (c.settings) {
         S.cfg = VL.normSettings(c.settings.newValue);
+        paintButton();
         if (S.cap) S.cap.style(S.cfg);
         if (S.ready && !S.open && !inAd()) duck();
         const me = S;
