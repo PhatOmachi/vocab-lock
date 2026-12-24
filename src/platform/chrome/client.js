@@ -69,6 +69,7 @@ export function createChromeClient() {
       chrome.runtime.onMessage.addListener(listen);
       return () => { try { chrome.runtime.onMessage.removeListener(listen); } catch (e) { /* extension vừa cập nhật */ } };
     },
+    isAlive() { try { return !!chrome.runtime.id; } catch (e) { return false; } },
     onLost(fn) { lostListeners.add(fn); return () => lostListeners.delete(fn); }
   };
 }

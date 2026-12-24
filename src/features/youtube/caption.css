@@ -1,0 +1,24 @@
+/* Phụ đề tự vẽ trên trình phát */
+:host{all:initial;position:absolute;inset:0;z-index:58;pointer-events:none;display:block}
+.row{position:absolute;left:4%;right:4%;display:flex;justify-content:center}
+.box{box-sizing:border-box;max-width:80%;padding:.16em .42em .24em;border-radius:.22em;background:rgba(8,8,8,.75);color:#fff;
+  line-height:1.42;text-align:center;text-wrap:balance;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none}
+.vi{color:#ffe08a;font-size:.9em;margin-top:.1em}
+.vi:empty{display:none}
+.solo .vi{color:#fff;font-size:1em;margin-top:0}
+.row[data-align=left]{justify-content:flex-start}
+.row[data-align=right]{justify-content:flex-end}
+.row:not([data-align=center]) .box{max-width:46%}
+.row[data-align=left] .box{text-align:left}
+.row[data-align=right] .box{text-align:right}
+.w{pointer-events:auto;cursor:pointer;padding:.14em .09em;margin:0 -.09em;border-radius:.16em;
+  text-decoration:none solid #ffd54a max(2px,.075em);text-underline-offset:.2em;text-decoration-skip-ink:none}
+.w.on{text-decoration-line:underline}
+.w:hover{background:rgba(255,255,255,.2)}
+.row.look .w.on{text-decoration-line:none}
+.sp{padding:.14em 0;text-decoration:none solid #ffd54a max(2px,.075em);text-underline-offset:.2em;text-decoration-skip-ink:none}
+.row .look.look{text-decoration-line:underline;background:rgba(255,213,74,.3)}
+.look:not(.a){padding-left:0;margin-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+.look:not(.z){padding-right:0;margin-right:0;border-top-right-radius:0;border-bottom-right-radius:0}
+.row.drag .w{cursor:text}
+.row.drag .w:not(.look):hover{background:none}

@@ -13,6 +13,7 @@ import { readState } from './state.js';
  * @property {() => Promise<object>} getState
  * @property {object} storage            cổng storage của lõi
  * @property {(fn: (msg: object) => boolean|void) => () => void} onMessage   lệnh gửi tới giao diện; fn trả true nếu đã nhận
+ * @property {() => boolean} isAlive      còn liên lạc được với lõi không
  * @property {(fn: () => void) => () => void} onLost   mất liên lạc hẳn (extension vừa cập nhật)
  */
 
@@ -35,6 +36,7 @@ export function createLocalClient(app, storage) {
     },
     getState: () => readState(storage),
     onMessage(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    isAlive: () => true,
     onLost: () => () => {},
     /** Gửi lệnh tới giao diện (vd nút "Dịch" của app) */
     post: (m) => { for (const fn of listeners) fn(m); }
