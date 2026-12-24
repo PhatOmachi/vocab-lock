@@ -11,7 +11,7 @@
     "check": "npm run lint && npm run build && npm test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

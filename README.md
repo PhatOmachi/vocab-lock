@@ -127,7 +127,7 @@ Xem và đổi phím ở **Quản lý → Phím tắt**. Phím nào ghi **Chưa 
 | [Dịch từ, câu, ảnh và trang web](docs/dich.md) | Alt + W, Alt + Q, Alt + A, dịch trang, soi câu, phong cách và mẫu dịch |
 | [Thuyết minh và phụ đề YouTube](docs/youtube.md) | Nút VI, tra từ trên phụ đề, giọng đọc, máy chủ TTS riêng |
 | [Nhập, xuất và chuyển máy](docs/du-lieu.md) | Dán từ Excel, file CSV, sao lưu JSON |
-| [Dành cho người sửa code](docs/phat-trien.md) | Cấu trúc file, cách xem thời gian gọi AI |
+| [Dành cho người sửa code](docs/phat-trien.md) | Cấu trúc code, cách đóng gói và chạy test, mang sang nền tảng khác |
 
 ## Quyền riêng tư
 
