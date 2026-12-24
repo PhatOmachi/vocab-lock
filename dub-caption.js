@@ -1,4 +1,4 @@
-/* Vocab Lock – Thuyết minh YouTube: phụ đề tiếng Anh tự vẽ trên trình phát, thay cho phụ đề của YouTube khi đang bật.
+/* Vocab Lock – Thuyết minh YouTube: phụ đề tiếng Anh kèm dòng dịch tự vẽ trên trình phát, thay cho phụ đề của YouTube khi đang bật.
    Gạch chân từ đang nói, đổi được phông / cỡ / vị trí, báo cho dub.js khi chuột vào một từ. Trang cài đặt dùng lại để xem trước. */
 var VLCAP = (() => {
   const YT_FONT = '"YouTube Noto", Roboto, "Segoe UI", Arial, sans-serif';
@@ -8,6 +8,8 @@ var VLCAP = (() => {
 .row{position:absolute;left:4%;right:4%;display:flex;justify-content:center}
 .box{box-sizing:border-box;max-width:80%;padding:.16em .42em .24em;border-radius:.22em;background:rgba(8,8,8,.75);color:#fff;
   line-height:1.42;text-align:center;text-wrap:balance;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none}
+.vi{color:#ffe08a;font-size:.9em;margin-top:.1em}
+.vi:empty{display:none}
 .row[data-align=left]{justify-content:flex-start}
 .row[data-align=right]{justify-content:flex-end}
 .row:not([data-align=center]) .box{max-width:46%}
@@ -30,17 +32,21 @@ var VLCAP = (() => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(CSS);
     root.adoptedStyleSheets = [sheet];
-    const row = document.createElement('div'), box = document.createElement('div'), text = document.createElement('span');
+    const row = document.createElement('div'), box = document.createElement('div'), en = document.createElement('div'), vi = document.createElement('div');
+    const text = document.createElement('span'), viText = document.createElement('span');
     row.className = 'row';
     box.className = 'box';
     row.style.display = 'none';
-    box.append(text);
+    vi.className = 'vi';
+    vi.lang = 'vi';
+    en.append(text);
+    box.append(en, vi);
     row.append(box);
     root.append(row);
     host.lang = 'en';
 
-    let cfg = { font: '', size: 100, align: 'center' };
-    let line = null, words = [], on = -1, over = null, looked = null, px = 0, bottom = 0;
+    let cfg = { font: '', size: 100, align: 'center', both: true };
+    let line = null, sub = '', words = [], on = -1, over = null, looked = null, px = 0, bottom = 0;
     let ytRatio = YT_RATIO, ytFont = YT_FONT;
 
     /** Người xem có thể đã chỉnh phông / cỡ phụ đề trong YouTube: lấy đó làm mức mặc định */
@@ -57,7 +63,7 @@ var VLCAP = (() => {
       box.style.width = '';
       if (!line) return;
       const pad = parseFloat(getComputedStyle(box).paddingLeft) * 2;
-      const w = text.getBoundingClientRect().width;
+      const w = Math.max(text.getBoundingClientRect().width, sub ? viText.getBoundingClientRect().width : 0);
       if (w) box.style.width = `${Math.ceil(w + pad) + 1}px`;
     }
 
@@ -74,8 +80,15 @@ var VLCAP = (() => {
       onSize();
     }
 
-    function show(cap) {
-      const next = cap ? cap.line : null;
+    /** below: dòng tiếng Việt nằm dưới, '' thì chỉ có tiếng Anh (bản dịch có thể tới sau khi dòng đã hiện) */
+    function show(cap, below = '') {
+      const next = cap ? cap.line : null, vn = next ? below : '';
+      const fresh = vn !== sub;
+      if (fresh) {
+        sub = vn;
+        viText.textContent = vn;
+        vi.replaceChildren(...(vn ? [viText] : []));
+      }
       if (next !== line) {
         line = next;
         on = -1;
@@ -85,7 +98,7 @@ var VLCAP = (() => {
         text.replaceChildren(...words.flatMap((s, i) => (i ? [' ', s] : [s])));
         row.style.display = line ? '' : 'none';
         if (line) layout();
-      }
+      } else if (fresh) layout();
       const i = cap ? cap.i : -1;
       if (i === on) return;
       if (words[on]) words[on].classList.remove('on');
@@ -114,9 +127,9 @@ var VLCAP = (() => {
     layout();
     return {
       host, show, look,
-      style(c) { cfg = { font: c.dubCapFont, size: c.dubCapSize, align: c.dubCapAlign }; layout(); },
-      /** Mép trên của phụ đề cách đáy trình phát bao nhiêu (tính sẵn ít nhất hai dòng cho đỡ nhảy) */
-      get top() { return bottom + Math.max(line ? box.offsetHeight : 0, px * 3.3); },
+      style(c) { cfg = { font: c.dubCapFont, size: c.dubCapSize, align: c.dubCapAlign, both: c.dubCapLang !== 'en' }; layout(); },
+      /** Mép trên của phụ đề cách đáy trình phát bao nhiêu (tính sẵn vài dòng cho đỡ nhảy) */
+      get top() { return bottom + Math.max(line ? box.offsetHeight : 0, px * (cfg.both ? 4.7 : 3.3)); },
       rect(el) { const w = el.getBoundingClientRect(), b = box.getBoundingClientRect(); return { left: w.left, right: w.right, top: b.top, bottom: b.bottom, above: true }; },
       remove() { watch.disconnect(); host.remove(); }
     };

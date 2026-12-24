@@ -147,7 +147,7 @@ Giới hạn: không dịch trong iframe; mỗi lần bật dịch tối đa **3
 Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nhỏ lại phía sau. Cần cấu hình **Mô hình AI** và dùng **Microsoft Edge**; Chrome không có sẵn giọng Việt nên phải có máy chủ TTS riêng (xem bên dưới).
 
 1. Mở video trên `youtube.com`, bấm nút **VI** (bong bóng thoại) cạnh nút CC trên thanh điều khiển.
-2. Phụ đề tiếng Anh hiện trên video, từ đang được nói có gạch chân. AI của bạn dịch lời thoại thành văn nói, giọng Edge đọc khớp theo hình.
+2. Phụ đề song ngữ hiện trên video: dòng tiếng Anh có gạch chân từ đang được nói, dòng tiếng Việt nằm ngay dưới. AI của bạn dịch lời thoại thành văn nói, giọng Edge đọc khớp theo hình.
    Nút **VI** nhấp nháy khi đang chuẩn bị, tô trắng khi đang bật; dòng trạng thái hiện ngay phía trên nút.
 3. Bấm **VI** lần nữa để tắt: âm lượng, tốc độ và phụ đề trở về như cũ. Chuyển sang video khác cũng tự tắt.
 
@@ -170,7 +170,7 @@ Cài đặt nằm ở tab **Quản lý → Thuyết minh YouTube**:
 
 - **AI dịch lời thoại:** đặt nhà cung cấp, key và model riêng cho thuyết minh để không tranh lượt với dịch từ, dịch trang. Chưa đặt thì dùng chung AI chính. Cùng địa chỉ với AI chính thì để trống key cũng được. Nên chọn model nhỏ, trả lời nhanh.
 - **Giọng đọc & âm lượng:** giọng Hoài My / Nam Minh, âm lượng tiếng gốc, tốc độ đọc tối đa, có nút **Nghe thử**. Chọn **Máy chủ TTS của bạn** để dùng giọng khác giọng Edge.
-- **Phụ đề trên video:** phông chữ (chọn trong các phông có trên máy), cỡ chữ, vị trí trái / giữa / phải, có khung xem trước. Mặc định theo đúng phông và cỡ phụ đề bạn đặt trong YouTube. Tắt nút CC của YouTube thì phụ đề này cũng ẩn.
+- **Phụ đề trên video:** song ngữ hoặc chỉ tiếng Anh (dòng Việt dùng lại bản dịch của thuyết minh nên không tốn thêm token), phông chữ (chọn trong các phông có trên máy), cỡ chữ, vị trí trái / giữa / phải, có khung xem trước. Mặc định theo đúng phông và cỡ phụ đề bạn đặt trong YouTube. Tắt nút CC của YouTube thì phụ đề này cũng ẩn.
 
 **Dùng máy chủ TTS của bạn:** dành cho ai tự chạy 9router hoặc máy chủ có `/v1/audio/speech` theo kiểu OpenAI.
 
@@ -253,8 +253,8 @@ Bấm **Dùng mẫu mặc định để sửa** để chép mẫu này vào ô r
 | `background.js` | Lịch hỏi, chọn kiểu câu hỏi, lưu từ, thống kê, phát âm, gọi mô hình AI (3 định dạng API) / Deepgram |
 | `content.js` | Màn hình khóa + hộp lưu từ trên trang (giao diện kiểu Atlassian, shadow DOM) |
 | `dub.js` | Thuyết minh YouTube: nút trên trình phát, lịch đọc, âm lượng, gọi dịch trước |
-| `dub-core.js` | Thuyết minh YouTube: hàm thuần (đọc phụ đề, chia đoạn, chia dòng, tính tốc độ đọc) |
-| `dub-caption.js` | Thuyết minh YouTube: vẽ phụ đề tiếng Anh, gạch chân từ đang nói, nhận chuột vào từng từ |
+| `dub-core.js` | Thuyết minh YouTube: hàm thuần (đọc phụ đề, chia đoạn, chia dòng, cắt bản dịch theo dòng, tính tốc độ đọc) |
+| `dub-caption.js` | Thuyết minh YouTube: vẽ phụ đề song ngữ, gạch chân từ đang nói, nhận chuột vào từng từ |
 | `dub-tts.js` | Thuyết minh YouTube: tạo trước giọng đọc từ máy chủ TTS của bạn, nghỉ và thử lại khi lỗi |
 | `dub-listen.js` | Thuyết minh video không có phụ đề: nghe trước từng khúc tiếng bằng Deepgram |
 | `dub-audio.js` | Hàm thuần xử lý tiếng: tách khúc WebM/MP4, tìm chỗ lặng để cắt, đóng gói WAV |

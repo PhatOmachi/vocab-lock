@@ -35,6 +35,7 @@ var VL = (() => {
     dubEdgeVoice: 'edge-female',    // Thuyết minh: giọng Edge đọc thay khi máy chủ TTS lỗi (= giọng Edge chọn gần nhất)
     dubOrigVolume: 15,              // Thuyết minh: % âm lượng tiếng gốc (0–50)
     dubMaxRate: 1.4,                // Thuyết minh: tốc độ đọc tối đa (1–1.8)
+    dubCapLang: 'both',             // Phụ đề khi thuyết minh: 'both' = Anh kèm dòng dịch, 'en' = chỉ tiếng Anh
     dubCapFont: '',                 // Phụ đề khi thuyết minh: tên phông trên máy; '' = theo YouTube
     dubCapSize: 100,                // Phụ đề: % so với cỡ chữ người xem đặt trong YouTube (50–300)
     dubCapAlign: 'center',          // Phụ đề: 'center' | 'left' | 'right'
@@ -128,6 +129,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     const num = (v, lo, hi, def) => (v !== '' && v != null && Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : def);
     out.dubOrigVolume = num(out.dubOrigVolume, 0, 50, 15);
     out.dubMaxRate = num(out.dubMaxRate, 1, 1.8, 1.4);
+    if (out.dubCapLang !== 'en') out.dubCapLang = 'both';
     out.dubCapSize = num(out.dubCapSize, 50, 300, 100);
     if (out.dubCapAlign !== 'left' && out.dubCapAlign !== 'right') out.dubCapAlign = 'center';
     out.dubCapFont = String(out.dubCapFont || '').replace(/["'\\;{}<>\u0000-\u001f]/g, '').trim().slice(0, 80); // đi thẳng vào CSS

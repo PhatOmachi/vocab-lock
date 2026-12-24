@@ -304,7 +304,8 @@
     if (!S || !S.cap || S.peek) return; // đang tra từ: giữ nguyên dòng
     const cc = $('#movie_player .ytp-subtitles-button');
     const off = !S.ear && cc && cc.getAttribute('aria-pressed') === 'false'; // người xem tắt phụ đề (CC) thì ẩn theo
-    S.cap.show(off || inAd() ? null : VLDUB.captionAt(S.units, nowMs()));
+    const cap = off || inAd() ? null : VLDUB.captionAt(S.units, nowMs());
+    S.cap.show(cap, cap && S.cfg.dubCapLang !== 'en' ? VLDUB.viAt(cap, S.vi.get(cap.unit.id)) : '');
   }
 
   /** Chuột đang ở đâu so với từ đang tra và hộp dịch */

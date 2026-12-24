@@ -400,7 +400,7 @@
           <div class="ai-card">
             <div class="head">
               <div class="logo"><span data-icon="edit"></span></div>
-              <div><div class="h3">Phụ đề trên video</div><div class="small subtlest">Phụ đề tiếng Anh hiện khi đang thuyết minh. Từ đang được nói có gạch chân; đưa chuột vào một từ thì video dừng và hiện nghĩa, rời chuột thì chạy tiếp</div></div>
+              <div><div class="h3">Phụ đề trên video</div><div class="small subtlest">Phụ đề tiếng Anh kèm dòng dịch, hiện khi đang thuyết minh. Từ đang được nói có gạch chân; đưa chuột vào một từ thì video dừng và hiện nghĩa, rời chuột thì chạy tiếp</div></div>
             </div>
             <div class="cap-demo" id="dubCapDemo"></div>
             <div class="row2 wide">
@@ -414,10 +414,17 @@
                 <div class="tf"><select id="dubCapAlign"><option value="left">Bên trái</option><option value="center">Ở giữa (mặc định)</option><option value="right">Bên phải</option></select></div>
               </div>
             </div>
-            <div class="field" style="max-width:360px">
-              <label class="flabel" for="dubCapSize">Cỡ chữ</label>
-              <div class="tf"><select id="dubCapSize"><option value="75">Nhỏ hơn YouTube</option><option value="100">Bằng YouTube (mặc định)</option><option value="125">Lớn hơn một chút</option><option value="150">Lớn</option><option value="200">Rất lớn</option></select></div>
-              <div class="helper">So với cỡ phụ đề bạn đang đặt trong YouTube. Đổi ở đây thì video đang mở đổi theo ngay.</div>
+            <div class="row2 wide">
+              <div class="field">
+                <label class="flabel" for="dubCapLang">Ngôn ngữ</label>
+                <div class="tf"><select id="dubCapLang"><option value="both">Song ngữ Anh – Việt (mặc định)</option><option value="en">Chỉ tiếng Anh</option></select></div>
+                <div class="helper">Dòng Việt dùng lại bản dịch của thuyết minh, không tốn thêm lượt AI.</div>
+              </div>
+              <div class="field">
+                <label class="flabel" for="dubCapSize">Cỡ chữ</label>
+                <div class="tf"><select id="dubCapSize"><option value="75">Nhỏ hơn YouTube</option><option value="100">Bằng YouTube (mặc định)</option><option value="125">Lớn hơn một chút</option><option value="150">Lớn</option><option value="200">Rất lớn</option></select></div>
+                <div class="helper">So với cỡ phụ đề bạn đang đặt trong YouTube. Đổi ở đây thì video đang mở đổi theo ngay.</div>
+              </div>
             </div>
           </div>
 
