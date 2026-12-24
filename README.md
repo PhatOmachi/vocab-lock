@@ -83,7 +83,7 @@ Cần cấu hình **Mô hình AI** ở trên. Bôi đen một từ, cụm từ h
 - Bấm nút **Dịch** nhỏ hiện cạnh chữ vừa bôi đen (bật/tắt ở Quản lý → AI & giọng nói), hoặc
 - Chuột phải → **Dịch "…" bằng AI (Vocab Lock)**, hoặc
 - Nhấn **Alt + Q** (dịch đầy đủ; câu nào thấy chưa ổn thì bấm **Dịch kỹ hơn** để AI suy nghĩ rồi dịch lại), hoặc
-- Nhấn **Alt + W** — chỉ dịch nghĩa, rất nhanh, không tốn token AI: dùng **Microsoft Translator** nếu đã nhập key (từ/cụm ngắn hiện 2–3 nghĩa xếp theo độ phổ biến), chưa có key hoặc Microsoft lỗi thì dùng **Google Dịch miễn phí**, cả hai lỗi mới dùng AI. Kèm nút loa nghe phát âm (từ/cụm ngắn có phiên âm và cách đọc kiểu Việt tự đổi từ phiên âm, vd `/ˈaɪsəleɪtɪd/` → `AI-xơ-lây-tịt` — gần đúng, không tốn token). Muốn đúng nghĩa theo câu đang đọc thì bật **Dịch nhanh (Alt + W) bằng AI** ở **Quản lý → AI & giọng nói**: chậm hơn khoảng 1 giây, có tốn token, AI lỗi thì tự về Microsoft / Google. Bấm **Chi tiết** để AI dịch kỹ; bấm **Lưu** thì hộp lưu tự gọi AI điền nghĩa chính xác, cách đọc, ví dụ. Nhập key ở **Quản lý → AI & giọng nói → Microsoft Translator** (tạo resource Translator gói F0 miễn phí 2 triệu ký tự/tháng trên portal.azure.com). Hoặc
+- Nhấn **Alt + W** — chỉ dịch nghĩa, rất nhanh, không tốn token AI: dùng **Microsoft Translator** nếu đã nhập key (từ/cụm ngắn hiện 2–3 nghĩa xếp theo độ phổ biến), chưa có key hoặc Microsoft lỗi thì dùng **Google Dịch miễn phí**, cả hai lỗi mới dùng AI. Kèm nút loa nghe phát âm (từ/cụm ngắn có phiên âm và cách đọc kiểu Việt tự đổi từ phiên âm, vd `/ˈaɪsəleɪtɪd/` → `AI-xơ-lây-tịt` — gần đúng, không tốn token). Muốn đúng nghĩa theo câu đang đọc thì bật **Dịch nhanh (Alt + W) bằng AI** ở **Quản lý → AI & giọng nói** (có tốn token, chi tiết ở dưới). Bấm **Chi tiết** để AI dịch kỹ; bấm **Lưu** thì hộp lưu tự gọi AI điền nghĩa chính xác, cách đọc, ví dụ. Nhập key ở **Quản lý → AI & giọng nói → Microsoft Translator** (tạo resource Translator gói F0 miễn phí 2 triệu ký tự/tháng trên portal.azure.com). Hoặc
 - **Giữ Alt và nhấp đúp** vào một từ (mặc định) — hoặc **nhấn Ctrl 2 lần** khi đang bôi đen chữ.
 
 Nếu từ/cụm từ **đã có trong danh sách**, bong bóng hiện ngay nghĩa đã lưu (không gọi AI, không tốn lượt); muốn AI dịch lại thì bấm **Dịch bằng AI**.
@@ -97,6 +97,8 @@ Kết quả hiện trong một bong bóng nhỏ: nghĩa đúng ngữ cảnh (t�
 - **Sao chép** — copy kết quả.
 
 **Chỉ dịch nghĩa (Alt + W):** chỉ dịch nghĩa của chữ đang bôi đen — nhanh hơn hẳn vì bỏ qua phong cách, mẫu dịch, phiên âm và câu ví dụ. Từ/cụm từ ra 1–3 nghĩa ngắn; câu thì ra bản dịch tự nhiên. Bong bóng gọn có **Lưu**, **Sao chép** và **Chi tiết** — bấm **Chi tiết** để mở bản dịch đầy đủ (nghĩa, phát âm, ví dụ…).
+
+Muốn AI dịch luôn ở đây thì bật **AI & giọng nói → Dịch & học cùng AI → Dịch nhanh (Alt + W) bằng AI**. AI đọc cả câu xung quanh nên chọn nghĩa đúng ngữ cảnh hơn. AI chưa xong sau 1 giây thì bong bóng hiện tạm bản Microsoft / Google rồi tự thay bằng bản của AI; AI lỗi thì ghi rõ lý do. Model không tắt được suy nghĩ (ví dụ dòng Gemini 4) sẽ trả lời chậm hơn. Hộp tra từ trên phụ đề YouTube cũng dùng công tắc này.
 
 ### Dịch vùng màn hình bằng AI (Alt + A)
 

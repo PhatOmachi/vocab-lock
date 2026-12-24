@@ -1628,38 +1628,55 @@
     placeBubble(state.el.card, state.rect);
   }
 
-  function renderQuickMeaning(state, r) {
+  /** waiting: r là bản dịch máy hiện tạm, AI còn đang dịch. Gọi lại lần nữa thì thay nội dung tại chỗ, không vẽ lại hộp */
+  function renderQuickMeaning(state, r, { waiting = false } = {}) {
     const { body, foot } = state.el;
-    body.textContent = '';
-    // Từ/cụm ngắn: loa + phiên âm như bản chi tiết; câu dài: chỉ nút loa (không tra từ điển)
-    if (state.text.split(/\s+/).length <= 4) body.append(pronRow(() => state.text, { readingText: r.reading }).row);
-    else {
-      const b = h('button', {
-        class: 'spk', type: 'button', title: 'Nghe đọc (nhấn lần nữa để nghe chậm)', 'aria-label': 'Nghe đọc',
-        onclick: () => speak(state.text, b)
-      }, I('speaker', 15));
-      body.append(h('div', { class: 'pron' }, b));
+    const first = !state.quickR;
+    state.quickR = r;
+    if (first) {
+      body.textContent = '';
+      // Từ/cụm ngắn: loa + phiên âm như bản chi tiết; câu dài: chỉ nút loa (không tra từ điển)
+      if (state.text.split(/\s+/).length <= 4) {
+        state.pron = pronRow(() => state.text, { readingText: r.reading });
+        body.append(state.pron.row);
+      } else {
+        const b = h('button', {
+          class: 'spk', type: 'button', title: 'Nghe đọc (nhấn lần nữa để nghe chậm)', 'aria-label': 'Nghe đọc',
+          onclick: () => speak(state.text, b)
+        }, I('speaker', 15));
+        body.append(h('div', { class: 'pron' }, b));
+      }
+      state.el.big = bigText(r.vi);
+      state.el.src = h('div', { 'aria-live': 'polite' });
+      body.append(state.el.big, state.el.src);
+      foot.textContent = '';
+      foot.append(
+        btn('Lưu', {
+          kind: 'primary',
+          onclick: () => {
+            const { vi, reading, source } = state.quickR;
+            closeTranslate();
+            openSaveBox(state.text, { vi, context: state.context, extras: reading ? { reading } : {}, source, aiFill: true });
+          }
+        }),
+        h('span', { class: 'grow' }),
+        copyButton(() => state.quickR.vi),
+        btn('Chi tiết', {
+          onclick: () => openTranslate(state.text, { context: state.context, rect: state.rect })
+        }));
+    } else {
+      const big = bigText(r.vi);
+      state.el.big.replaceWith(big);
+      state.el.big = big;
+      if (r.reading && state.pron) state.pron.setAi({ reading: r.reading });
     }
-    body.append(bigText(r.vi));
     const srcName = MT_NAMES[r.source];
-    body.append(h('div', { class: 'imsg info' }, srcName ? `${srcName} · bấm Chi tiết để AI dịch kỹ hơn` : `${aiName()} · bấm Chi tiết để xem giải thích`));
-    foot.textContent = '';
-    foot.append(
-      btn('Lưu', {
-        kind: 'primary',
-        onclick: () => {
-          closeTranslate();
-          openSaveBox(state.text, {
-            vi: r.vi, context: state.context, extras: r.reading ? { reading: r.reading } : {},
-            source: r.source, aiFill: true
-          });
-        }
-      }),
-      h('span', { class: 'grow' }),
-      copyButton(() => r.vi),
-      btn('Chi tiết', {
-        onclick: () => openTranslate(state.text, { context: state.context, rect: state.rect })
-      }));
+    if (waiting) setMsg(state.el.src, 'info', `${srcName} dịch tạm · AI đang dịch…`, { loading: true });
+    else {
+      state.el.src.className = 'imsg info';
+      state.el.src.textContent = r.aiError ? `${srcName} · AI chưa dịch được: ${r.aiError}`
+        : srcName ? `${srcName} · bấm Chi tiết để AI dịch kỹ hơn` : `${aiName()} · bấm Chi tiết để xem giải thích`;
+    }
     placeBubble(state.el.card, state.rect);
   }
 
@@ -1767,13 +1784,16 @@
 
     const msg = h('div', { class: 'imsg', 'aria-live': 'polite' });
 
-    // Dịch nhanh (Alt+W): Google Dịch miễn phí, không cần mô hình AI; AI chỉ dùng khi bấm Chi tiết / Lưu
+    // Dịch nhanh (Alt+W): dịch máy hoặc AI tùy settings.quickSource, background tự chọn; không bắt buộc có mô hình AI
     if (quick) {
       if (lock) { closeTranslate(); return; }
       body.append(msg);
       setMsg(msg, 'info', 'Đang dịch…', { loading: true });
       placeBubble(card, rect);
-      const r = await send({ type: 'aiQuickMeaning', text: clean, context });
+      state.stream = streamAi({ type: 'aiQuickMeaning', text: clean, context }, (m) => {
+        if (tr === state && m.r) renderQuickMeaning(state, m.r, { waiting: true });
+      });
+      const r = await state.stream;
       if (tr !== state) return;
       if (!r || !r.ok) return renderTranslateError(state, r);
       return renderQuickMeaning(state, r);

@@ -1302,7 +1302,7 @@ async function formTts(m) {
 }
 
 /** Dịch nhanh CHỈ nghĩa của từ/cụm từ/câu; không style/template/context, phản hồi ngắn để nhanh nhất */
-async function quickMeaningAI(text, context = '', timeout = 15000) {
+async function quickMeaningAI(text, context = '', { timeout = 15000, signal } = {}) {
   if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
   const ctx = context && context !== text ? context : '';
   const ck = `ai|${text}|${ctx}`;
@@ -1317,7 +1317,7 @@ ${ctx ? `It appears in: ${q(ctx)}\n` : ''}Return ONLY JSON: {"vi": "...", "readi
 No explanations, no notes.`
     : `Translate into Vietnamese: ${q(text)}
 ${ctx ? `Surrounding text, for context only: ${q(ctx)}\n` : ''}Return ONLY JSON: {"vi": "..."}
-One natural Vietnamese translation. Translate the meaning of idioms, slang and phrasal verbs, not word by word. No explanations, no notes.`, { timeout, feature: 'quick' });
+One natural Vietnamese translation. Translate the meaning of idioms, slang and phrasal verbs, not word by word. No explanations, no notes.`, { timeout, feature: 'quick', signal, ...(signal ? { onText: () => {} } : {}) }); // stream thì đóng hộp dịch là ngắt được
   const vi = VL.clean(r.vi, 4000);
   if (!vi) return { ok: false, error: 'AI không trả về nghĩa.' };
   const out = { ok: true, mode: 'quick', source: 'ai', text, vi, reading: short ? VL.clean(r.reading, 80) : '' };
@@ -1405,6 +1405,45 @@ async function quickMeaningFree(text) {
   const out = { ok: true, mode: 'quick', source: 'google', text, vi, reading: '' };
   cacheSet(quickCache, ck, out, 200);
   return out;
+}
+
+/** Dịch máy: Microsoft Translator (nếu có key) → Google Dịch miễn phí; hỏng cả hai thì ném lỗi */
+async function quickMeaningMachine(text, s) {
+  if (s.msKey) {
+    try {
+      return await quickMeaningMs(text, s.msKey, s.msRegion);
+    } catch (e) {
+      console.warn('[VL] Microsoft Translator lỗi, chuyển sang Google Dịch:', e && e.message);
+    }
+  }
+  return quickMeaningFree(text);
+}
+
+const QUICK_PATIENCE = 1200; // AI chưa xong sau chừng này (ms) thì hiện tạm bản dịch máy
+
+/**
+ * Alt+W. Mặc định: dịch máy, hỏng thì AI. Người dùng chọn AI (quickSource 'ai'): AI trước.
+ * Có model không tắt được suy nghĩ nên trả lời lâu: đưa bản dịch máy cho đọc tạm qua onInterim rồi vẫn chờ AI.
+ * AI lỗi thì trả bản dịch máy kèm aiError để hộp dịch nói rõ lý do.
+ */
+async function quickMeaning(m, { signal, onInterim } = {}) {
+  const text = VL.clean(m && m.text, 1000), context = VL.clean(m && m.context, 400);
+  if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
+  const s = await getSecrets();
+  const machine = () => quickMeaningMachine(text, s).catch((e) => { console.warn('[VL] Dịch máy lỗi:', e && e.message); return null; });
+  const askAi = (timeout) => quickMeaningAI(text, context, { timeout, signal }).catch(fail);
+  if ((await getSettings()).quickSource !== 'ai' || !llmReady(s.llm)) return (await machine()) || askAi(15000);
+
+  const ai = askAi(onInterim ? 30000 : 8000);
+  let r = await Promise.race([ai, new Promise((resolve) => setTimeout(resolve, QUICK_PATIENCE))]);
+  if (r && r.ok) return r;
+  const mt = await machine();
+  if (!r) {
+    if (mt && onInterim) onInterim(mt);
+    r = await ai;
+    if (r.ok) return r;
+  }
+  return mt ? { ...mt, aiError: r.error } : r;
 }
 
 /** Giải thích sâu một từ/cụm từ để học (sắc thái, cụm từ, từ gần nghĩa, lỗi hay gặp, ví dụ) */
@@ -2212,41 +2251,8 @@ const handlers = {
     return startPageTranslate(tab.id);
   },
 
-  /** Alt+W: Microsoft Translator (nếu có key) → Google Dịch miễn phí → AI (nếu đã cấu hình) */
-  async aiQuickMeaning(m) {
-    const text = VL.clean(m.text, 1000);
-    if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
-    const s = await getSecrets();
-    const context = VL.clean(m.context, 400);
-    // Người dùng chọn AI cho dịch nhanh: AI trước, lỗi hoặc quá lâu thì về dịch máy
-    const aiFirst = (await getSettings()).quickSource === 'ai' && llmReady(s.llm);
-    if (aiFirst) {
-      try {
-        const r = await quickMeaningAI(text, context, 8000);
-        if (r.ok) return r;
-      } catch (e) {
-        console.warn('[VL] AI dịch nhanh lỗi, chuyển sang dịch máy:', e && e.message);
-      }
-    }
-    if (s.msKey) {
-      try {
-        return await quickMeaningMs(text, s.msKey, s.msRegion);
-      } catch (e) {
-        console.warn('[VL] Microsoft Translator lỗi, chuyển sang Google Dịch:', e && e.message);
-      }
-    }
-    try {
-      return await quickMeaningFree(text);
-    } catch (e) {
-      console.warn('[VL] Google Dịch lỗi, chuyển sang AI:', e && e.message);
-      if (aiFirst) return { ok: false, error: 'AI và dịch máy đều không trả lời, thử lại sau nhé.' };
-    }
-    try {
-      return await quickMeaningAI(text, context);
-    } catch (e) {
-      return fail(e);
-    }
-  },
+  /** Alt+W khi không mở được cổng stream (content.js bình thường đi qua cổng 'vl-ai-stream') */
+  aiQuickMeaning: (m) => quickMeaning(m),
 
   async aiExplain(m) {
     const en = VL.clean(m.en, 1000);
@@ -2381,6 +2387,12 @@ if (chrome.runtime.onConnect) chrome.runtime.onConnect.addListener((port) => {
         result = await translateAI(VL.clean(m.text, 1000), VL.clean(m.context, 400),
           { style: m.style, instructions: m.instructions, template: m.template, deep: m.deep },
           { signal: ctl.signal, onPartial: (p) => send({ kind: 'part', field: p.field, text: p.text }) });
+      } catch (e) {
+        result = fail(e);
+      }
+    } else if (m && m.type === 'aiQuickMeaning') {
+      try {
+        result = await quickMeaning(m, { signal: ctl.signal, onInterim: (r) => send({ kind: 'part', r }) });
       } catch (e) {
         result = fail(e);
       }

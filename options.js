@@ -370,6 +370,7 @@ const clamp = (v, lo, hi, def) => {
 };
 
 let flagTimer = null;
+let savedJson = ''; // bản cài đặt chính tab này vừa lưu
 async function saveSettings(patch = {}) {
   const { settings: cur } = await chrome.storage.local.get('settings');
   const base = VL.normSettings(cur);
@@ -408,6 +409,7 @@ async function saveSettings(patch = {}) {
   if (!Object.values(next.modes).some(Boolean)) next.modes.meaning = true; // luôn còn ít nhất 1 kiểu
   const scheduleChanged = next.enabled !== base.enabled || next.minMinutes !== base.minMinutes || next.maxMinutes !== base.maxMinutes;
   settings = next;
+  savedJson = JSON.stringify(next);
   await chrome.storage.local.set({ settings: next });
   if (scheduleChanged) await chrome.runtime.sendMessage({ type: 'settingsChanged' });
   fillSettingsForm();
@@ -1399,7 +1401,16 @@ function setMsgSync(text) {
 /* =================== khởi động =================== */
 
 chrome.storage.onChanged.addListener((c, area) => {
-  if (area === 'local' && (c.words || c.pronCache || c.aiCaps)) loadWords();
+  if (area !== 'local') return;
+  if (c.words || c.pronCache || c.aiCaps) loadWords();
+  // Nơi khác (tab cài đặt khác, popup) vừa đổi cài đặt: vẽ lại form, không thì lần lưu sau ở tab này ghi đè bằng giá trị cũ
+  if (c.settings && c.settings.newValue) {
+    const now = VL.normSettings(c.settings.newValue);
+    if (JSON.stringify(now) === savedJson) return;
+    settings = now;
+    fillSettingsForm();
+    renderModes();
+  }
 });
 
 (async () => {
