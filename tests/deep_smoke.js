@@ -1,6 +1,6 @@
 /* "Dịch kỹ hơn": bật suy nghĩ cho đúng một lần dịch; dịch nhanh bằng AI nhận câu ngữ cảnh. */
-const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { source, backend } = require('./helpers/sources');
+const vm = require('vm'), assert = require('assert');
+const { backend } = require('./helpers/sources');
 const store = { settings: { aiNoThink: true }, secrets: { llm: { preset: 'opencode', format: 'openai', baseUrl: 'https://opencode.ai/inference/go/openai/v1', apiKey: 'k', model: 'deepseek-v4.1-flash' } } };
 const area = { get: async (k, cb) => { const r = typeof k === 'string' ? { [k]: store[k] } : Array.isArray(k) ? Object.fromEntries(k.map((x) => [x, store[x]])) : { ...k, ...store }; if (cb) cb(r); return r; }, set: async () => {}, remove: async () => {} };
 const any = new Proxy(function () {}, { get: (t, p) => (p === 'then' ? undefined : any), apply: () => any });

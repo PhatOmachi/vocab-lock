@@ -1,7 +1,7 @@
 /* Dịch nhanh bằng AI: AI chậm thì hiện tạm dịch máy rồi thay bằng AI; AI lỗi thì nói rõ lý do.
  * Hồi quy: AI trả lời lâu hơn 8 giây (model không tắt được suy nghĩ) từng bị bỏ đi và lặng lẽ thành Microsoft Translator. */
-const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { source, backend } = require('./helpers/sources');
+const vm = require('vm'), assert = require('assert');
+const { backend } = require('./helpers/sources');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function world({ delay = 0, status = 200, reply = '{"vi":"nghĩa AI","reading":"a-BI"}', ms = 'ok', free = 'ok', source = 'ai', key = 'mskey', retryAfter } = {}) {
   const store = { settings: { quickSource: source }, secrets: { msKey: key, msRegion: 'x', llm: { preset: 'custom', format: 'openai', baseUrl: 'https://ai.example/v1', apiKey: 'k', model: 'ag/gemini-4-hydrogen-low' } } };
@@ -19,7 +19,7 @@ function world({ delay = 0, status = 200, reply = '{"vi":"nghĩa AI","reading":"
   };
   const ctx = vm.createContext({ chrome, fetch, console: { ...console, info() {}, warn() {} }, URL, AbortController, AbortSignal, TextDecoder, TextEncoder, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, importScripts() {}, self: {} });
   vm.runInContext(backend(), ctx);
-  /** Mở cổng như content.js: { parts: [{ at, r }], done: { at, r }, cut() } */
+  /** Mở cổng như trang web: { parts: [{ at, r }], done: { at, r }, cut() } */
   const ask = (text = 'ship', context = 'We ship on Friday.') => {
     const t0 = Date.now(), out = { parts: [], done: null }; let onMsg, onCut, end; out.end = new Promise((r) => { end = r; });
     onConnect({ name: 'vl-ai-stream', postMessage(m) { m = JSON.parse(JSON.stringify(m)); if (m.kind === 'part') out.parts.push({ at: Date.now() - t0, r: m.r }); if (m.kind === 'done') { out.done = { at: Date.now() - t0, r: m.result }; end(out); } }, onDisconnect: { addListener: (f) => { onCut = f; } }, onMessage: { addListener: (f) => { onMsg = f; } }, disconnect() {} });

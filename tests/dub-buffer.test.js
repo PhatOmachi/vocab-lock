@@ -1,5 +1,7 @@
 /* Thuyết minh bằng máy chủ TTS chậm: phải tạo dự trữ rồi đọc liền mạch, không dừng sau mỗi câu */
-const assert = require('assert'), { sim } = require('./dub-sim.js');
+const assert = require('assert'), { skip } = require('./helpers/fixtures');
+if (skip) { console.log('BỎ QUA:', skip); process.exit(0); }
+const { sim } = require('./dub-sim.js');
 const big = (r) => r.holds.filter((h) => h.ms > 600);
 (async () => {
   let bad = 0;

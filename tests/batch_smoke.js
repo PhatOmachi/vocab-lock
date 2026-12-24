@@ -1,14 +1,9 @@
 /* Smoke test backend dịch trang (Task P2.10) cho Vocab Lock.
- * Nạp background.js vào vm với chrome + fetch giả, kiểm translateBatchAI,
- * handler aiTranslateBatch/pageTrStart và startPageTranslate.
- * Nếu pagetrans-core.js chưa sẵn sàng thì stub VLPT.parseBatch theo hợp đồng P1. */
-const fs = require('fs');
-const path = require('path');
+ * Chạy service worker với chrome + fetch giả: dịch theo lô, lệnh aiTranslateBatch và bật dịch trang. */
 const vm = require('vm');
 const assert = require('assert');
 
-const ROOT = path.resolve(__dirname, '../..');
-const { source, backend } = require('./helpers/sources');
+const { backend } = require('./helpers/sources');
 
 const noop = () => {};
 const addL = { addListener: noop };

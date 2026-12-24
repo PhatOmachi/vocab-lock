@@ -1,5 +1,6 @@
-const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
+const test = require('node:test'), assert = require('node:assert');
 const { load } = require('./helpers/sources');
+const fixtures = require('./helpers/fixtures'), { skip } = fixtures;
 const D = load('dub');
 const asr = (list) => JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 9e5 }, ...list.map(([t, words]) => ({ tStartMs: t, dDurationMs: 3000, segs: words.map(([w, o]) => ({ utf8: w, tOffsetMs: o })) })), { tStartMs: 10, aAppend: 1, segs: [{ utf8: '\n' }] }] });
 test('phụ đề tự động: lấy mốc từng từ, bỏ [Music] và dòng nối', () => {
@@ -44,20 +45,20 @@ test('không dấu câu: ngắt ở khoảng nghỉ lớn nhất chứ không c�
   let s = 0; const w = Array.from({ length: 60 }, (_, i) => { const x = { t: 'w' + i, s }; s += i === 19 ? 390 : 330; return x; }); // nghỉ hơi dài sau w19 (~6,6 giây)
   assert.ok(D.buildUnits(w)[0].en.endsWith('w19'));
 });
-test('phụ đề có dấu câu: hiếm khi cắt ngang câu, không còn đoạn cụt', () => {
+test('phụ đề có dấu câu: hiếm khi cắt ngang câu, không còn đoạn cụt', { skip }, () => {
   for (const f of ['8UhmigPCVS0', 'aircAruvnKk']) {
-    const u = D.buildUnits(D.parseJson3(require('fs').readFileSync(__dirname + `/fixtures/cap-${f}.json`, 'utf8')));
+    const u = D.buildUnits(D.parseJson3(fixtures.read(`cap-${f}.json`, 'utf8')));
     const cut = u.filter((x) => !/[.?!…,;:]["'”’)]*$/.test(x.en)).length;
     assert.ok(cut / u.length < 0.1, f + ' cắt ngang ' + cut); assert.ok(u.every((x) => x.d >= 1.5 && x.d <= 13.6));
   }
 });
-test('phụ đề thật: mọi từ còn đủ, đoạn 1,5–15 giây, có ngân sách', () => {
-  const dir = path.join(__dirname, 'fixtures'); for (const f of fs.readdirSync(dir).filter((x) => x.startsWith('cap-'))) { const w = D.parseJson3(fs.readFileSync(path.join(dir, f), 'utf8')), u = D.buildUnits(w); const ds = u.map((x) => x.d).sort((a, b) => a - b);
+test('phụ đề thật: mọi từ còn đủ, đoạn 1,5–15 giây, có ngân sách', { skip }, () => {
+  for (const f of fixtures.list('cap-')) { const w = D.parseJson3(fixtures.read(f, 'utf8')), u = D.buildUnits(w); const ds = u.map((x) => x.d).sort((a, b) => a - b);
     console.log(`   ${f}: ${w.length} từ, ${u.length} đoạn, giữa ${ds[ds.length >> 1].toFixed(1)}s, dài nhất ${ds.at(-1).toFixed(1)}s, trung bình ${(u.reduce((a, x) => a + x.en.length, 0) / u.length).toFixed(0)} ký tự Anh / ${(u.reduce((a, x) => a + x.max, 0) / u.length).toFixed(0)} ký tự Việt cho phép`); assert.strictEqual(u.map((x) => x.en).join(' ').split(' ').length, w.length); assert.ok(u.every((x, i) => !i || x.s > u[i - 1].s)); }
 });
-test('settle: nghe dần theo khúc ra gần như cùng các đoạn với nghe một lần, không mất từ', () => {
+test('settle: nghe dần theo khúc ra gần như cùng các đoạn với nghe một lần, không mất từ', { skip }, () => {
   for (const f of ['8UhmigPCVS0', 'aircAruvnKk', 'zjkBMFhNj_g']) {
-    const w = D.parseJson3(require('fs').readFileSync(__dirname + `/fixtures/cap-${f}.json`, 'utf8')).filter((x) => x.s < 580000);
+    const w = D.parseJson3(fixtures.read(`cap-${f}.json`, 'utf8')).filter((x) => x.s < 580000);
     let rest = [], out = [];
     for (let a = 0; a < 580000; a += 30000) { const b = a + 30000, r = D.settle([...rest, ...w.filter((x) => x.s >= a && x.s < b)], b, b >= 580000); out.push(...r.units); rest = r.rest; assert.ok(rest.length < 60, 'đuôi dài ' + rest.length); }
     assert.strictEqual(out.map((u) => u.en).join(' '), w.map((x) => x.t).join(' '));
@@ -72,8 +73,8 @@ test('settle: câu dở để lại, hết chờ thì lấy hết; im lặng th�
   const z = D.settle(r.rest, 12000, true); assert.strictEqual(z.units.length, 1); assert.strictEqual(z.units[0].d, (12000 - r.rest[0].s) / 1000);
   assert.deepStrictEqual(D.settle([], 5000), { units: [], rest: [] });
 });
-test('buildUnits giữ mốc từng từ, khớp 1-1 với chữ của đoạn', () => {
-  const w = D.parseJson3(require('fs').readFileSync(__dirname + '/fixtures/cap-8UhmigPCVS0.json', 'utf8')), u = D.buildUnits(w);
+test('buildUnits giữ mốc từng từ, khớp 1-1 với chữ của đoạn', { skip }, () => {
+  const w = D.parseJson3(fixtures.read('cap-8UhmigPCVS0.json', 'utf8')), u = D.buildUnits(w);
   assert.ok(u.every((x) => x.w.length === x.en.split(' ').length && x.w[0] === x.s)); assert.deepStrictEqual(u.flatMap((x) => x.w), w.map((x) => x.s));
 });
 const LONG = { s: 10000, d: 9, en: 'Now, you would expect software jobs to be disappearing because of that, but job posts for software developers actually went up about 15% since early 2025.' };
@@ -129,8 +130,8 @@ test('viAt: cùng số câu thì câu nào theo câu đó dù độ dài lệch 
   const p = pairs('This is a very long opening sentence that keeps going for quite a while here. Short one now, right after it.', 'Câu mở đầu dài. Còn câu này thì ngắn thôi nhưng bản dịch lại kể lể dài dòng hơn hẳn.');
   assert.deepStrictEqual(p.map((x) => x[1]), ['Câu mở đầu dài.', 'Còn câu này thì ngắn thôi nhưng bản dịch lại kể lể dài dòng hơn hẳn.']);
 });
-test('viAt: không mất chữ; quá ngắn thì hiện cả câu ở mọi dòng; chưa có bản dịch thì rỗng', () => {
-  const c = JSON.parse(require('fs').readFileSync(__dirname + '/fixtures/vi-8UhmigPCVS0.json', 'utf8')); let cut = 0, many = 0;
+test('viAt: không mất chữ; quá ngắn thì hiện cả câu ở mọi dòng; chưa có bản dịch thì rỗng', { skip }, () => {
+  const c = JSON.parse(fixtures.read('vi-8UhmigPCVS0.json', 'utf8')); let cut = 0, many = 0;
   for (const x of c) { const p = pairs(x.en, x.vi, x.d), v = p.map((y) => y[1]); assert.strictEqual(v.join(' '), x.vi.split(/\s+/).join(' ')); assert.ok(v.every(Boolean)); if (v.length > 1) { many++; if (v.slice(0, -1).some((t) => !/[.?!…,;:]["'”’)]*$/.test(t))) cut++; } }
   assert.ok(many > 40 && cut / many < 0.7, `${cut}/${many} dòng ngắt giữa vế`);
   assert.deepStrictEqual(pairs('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen', 'Đếm số.').map((x) => x[1]), ['Đếm số.', 'Đếm số.']);

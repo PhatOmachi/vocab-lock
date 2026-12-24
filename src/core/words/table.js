@@ -103,7 +103,20 @@ export function parseWordTable(text, opts = {}) {
 }
 
 /** Ô CSV: bọc ngoặc kép khi cần */
-export const csvCell = (v) => {
+const csvCell = (v) => {
   v = String(v == null ? '' : v);
   return /[",\n\r;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 };
+const toCsv = (rows) => '\ufeff' + [TABLE_COLS.map((k) => COL_LABELS[k]), ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n'); // BOM để Excel đọc đúng tiếng Việt
+
+/** Danh sách từ thành CSV. ipaOf(từ): phiên âm đang hiện */
+export const wordsToCsv = (words, ipaOf) => toCsv(words.map((w) => TABLE_COLS.map((k) => (k === 'ipaCustom' ? ipaOf(w) : w[k] || ''))));
+
+/** File mẫu để điền rồi nhập lại */
+export const sampleCsv = () => toCsv([
+  ['cutover', 'quá trình cắt chuyển, chuyển đổi hệ thống', 'n', '/ˈkʌtˌoʊvər/', 'CẮT-âu-vơ',
+    'The final cutover to the new software is scheduled for midnight.',
+    'Việc chuyển đổi cuối cùng sang phần mềm mới được lên lịch vào nửa đêm.', 'Thuật ngữ IT'],
+  ['impacts', 'ảnh hưởng, tác động', 'v', '', '', 'The new policy directly impacts our daily workflow.', '', ''],
+  ['resilient', 'kiên cường, dẻo dai', '', '', '', '', '', '']
+]);

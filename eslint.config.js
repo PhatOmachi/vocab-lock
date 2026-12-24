@@ -37,6 +37,7 @@ export default [
   {
     files: ['tests/**'],
     languageOptions: { ecmaVersion: 2024, sourceType: 'commonjs', globals: { ...globals.es2024, ...globals.node } },
-    rules: { 'no-undef': 'error' }
-  }
+    rules: { 'no-undef': 'error', 'no-unused-vars': rules['no-unused-vars'] }
+  },
+  { files: ['tests/**/*.mjs'], languageOptions: { sourceType: 'module' } }
 ];

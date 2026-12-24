@@ -1,8 +1,9 @@
 /* Chạy phần thuyết minh YouTube thật (src/entries/youtube.js) bằng đồng hồ ảo, máy chủ TTS giả tạo tuần tự với tốc độ cho trước.
    sim({ rtf, edge, sec }) -> { holds: [{ at, ms, why }], edge, clips, played, wall } */
-const fs = require('fs'), path = require('path'), vm = require('vm');
+const path = require('path'), vm = require('vm');
 const { build } = require('esbuild');
 const { load } = require('./helpers/sources.js');
+const fixtures = require('./helpers/fixtures');
 const ROOT = path.resolve(__dirname, '..');
 const CORE = load('dub');
 
@@ -27,8 +28,8 @@ const script = () => (code ||= build({
   entryPoints: ['src/entries/youtube.js'], absWorkingDir: ROOT, bundle: true, write: false, format: 'iife', charset: 'utf8', loader: { '.css': 'text' }, plugins: [fakes]
 }).then((r) => r.outputFiles[0].text));
 
-const cap = fs.readFileSync(path.join(__dirname, 'fixtures/cap-8UhmigPCVS0.json'), 'utf8');
-const VI = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/vi-8UhmigPCVS0.json'), 'utf8'));
+const cap = fixtures.read('cap-8UhmigPCVS0.json', 'utf8');
+const VI = JSON.parse(fixtures.read('vi-8UhmigPCVS0.json', 'utf8'));
 const viList = Array.isArray(VI) ? VI : VI.t || VI;
 const viText = (id) => { const r = viList[id - 1]; return r && r.vi; };
 
@@ -51,10 +52,10 @@ async function sim({ rtf = 0.5, edge = true, sec = 240, cps = 20, aiMs = 1500, a
     play() { if (paused) { sync(); paused = false; const h = log.holds.at(-1); h.ms = T - h.t0; setT(() => ve.dispatchEvent({ type: 'play' }), 1); } return Promise.resolve(); } };
   const doc = { ...evs(), hidden: false, head: node(), documentElement: node(), createElement: (t) => { const n = node(); n.tag = t; return n; }, createElementNS: node, createTextNode: (t) => t, getElementById: (id) => (id === 'movie_player' ? node() : null),
     querySelector: (s) => (s.includes('video') ? v : s.includes('subtitles-button') ? { ...btnCc } : null) };
-  let made = null, menu = null; const btnCc = node(); btnCc.parentNode = { insertBefore: (b) => { made = b; } };
+  let menu = null; const btnCc = node(); btnCc.parentNode = { insertBefore() {} };
   const de = doc.dispatchEvent; doc.dispatchEvent = (e) => { if (e.type === 'vl-dub-cmd' && JSON.parse(e.detail).cmd === 'load') setT(() => de({ type: 'vl-dub-data', detail: JSON.stringify({ videoId: 'vid', status: 'ok', body: cap, title: 't' }) }), 300); return de(e); };
   // máy chủ TTS: từng câu một
-  let free = 0, clock = {};
+  let free = 0;
   const server = (text, cb) => {
     const dur = text.length / cps, i = log.reqs.length; free = Math.max(free, T) + dur * rtf * 1000 + 100; log.reqs.push({ at: T, done: free, dur, text });
     const bad = fail && fail(i); setT(() => cb(bad || { ok: true, b64: String(dur), type: 'audio/wav' }), free - T);

@@ -1,11 +1,8 @@
 /* Smoke test: công tắc "Tắt suy nghĩ" phải gửi đúng tham số cho từng nhà cung cấp.
  * Lỗi gốc: DeepSeek gọi qua OpenCode nhận reasoning_effort:'low' nên vẫn suy nghĩ (35 giây mới ra dòng đầu). */
-const fs = require('fs');
-const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
-const ROOT = path.resolve(__dirname, '../..');
-const { source, backend } = require('./helpers/sources');
+const { backend } = require('./helpers/sources');
 
 const store = { settings: { aiNoThink: true } };
 const area = { get: async (k, cb) => { const r = typeof k === 'string' ? { [k]: store[k] } : Array.isArray(k) ? Object.fromEntries(k.map((x) => [x, store[x]])) : { ...k, ...store }; if (cb) cb(r); return r; }, set: async () => {}, remove: async () => {} };

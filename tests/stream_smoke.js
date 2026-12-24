@@ -1,17 +1,14 @@
 /* Smoke test streaming backend (Task v2.9.2 T1) cho Vocab Lock.
- * Nạp background.js vào vm với chrome + fetch giả, kiểm:
+ * Chạy service worker trong vm với chrome + fetch giả, kiểm:
  *  (a) llmCall với onText đọc SSE, trả đủ text và gọi onText tăng dần;
  *  (b) port 'vl-ai-stream' cho aiTranslateBatch gửi part rồi done;
  *  (c) stream bị 400 -> rơi về non-stream và ghi nhớ noStreamOff;
  *  (d) phản hồi JSON thường (proxy bỏ qua stream) vẫn đọc được khi có onText.
  */
-const fs = require('fs');
-const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
 
-const ROOT = path.resolve(__dirname, '../..');
-const { source, backend } = require('./helpers/sources');
+const { backend } = require('./helpers/sources');
 
 const noop = () => {};
 const addL = { addListener: noop };
@@ -73,7 +70,6 @@ function sseResponse(chunks, status = 200) {
 }
 
 // ---- chrome giả ----
-let onMessageCb = null;
 let onConnectCb = null;
 const sandbox = {
   console, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, URL, TextEncoder, TextDecoder, ReadableStream,
@@ -85,7 +81,7 @@ const sandbox = {
     alarms: { get: (n, cb) => cb(null), create: noop, onAlarm: addL },
     runtime: {
       onInstalled: addL, onStartup: addL,
-      onMessage: { addListener: (fn) => { onMessageCb = fn; } },
+      onMessage: addL,
       onConnect: { addListener: (fn) => { onConnectCb = fn; } },
       getURL: (p) => p, lastError: null
     },
@@ -215,9 +211,8 @@ const cfg = (model) => ({ preset: 'custom', format: 'openai', baseUrl: 'https://
   {
     handler = () => jsonResponse('{"ok":true}');
     requests.length = 0;
-    let called = false;
     const out = await sandbox.llmCall(cfg('stream-d'), 'prompt', 5000, {
-      feature: 'test', onText: () => { called = true; }
+      feature: 'test', onText: () => {}
     });
     assert.strictEqual(out, '{"ok":true}');
     assert.strictEqual(requests[0].body.stream, true, 'vẫn xin stream:true');

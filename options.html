@@ -142,7 +142,6 @@
                 <div class="tf"><input id="lModel" placeholder="vd: gpt-4o-mini, gemini-…-flash, claude-…" autocomplete="off" spellcheck="false"></div>
                 <button class="btn" id="lList" type="button"><span data-icon="sync"></span><span>Tải danh sách</span></button>
               </div>
-              <datalist id="lModels" hidden></datalist>
               <div class="helper">Gõ tên model bất kỳ, hoặc bấm “Tải danh sách” để chọn từ các model nhà cung cấp đang có.</div>
             </div>
             <div class="imsg" id="gMsg"></div>
@@ -333,7 +332,6 @@
                 <div class="tf"><input id="dubModel" placeholder="vd: gpt-4o-mini, gemini-…-flash, claude-…" autocomplete="off" spellcheck="false"></div>
                 <button class="btn" id="dubList" type="button"><span data-icon="sync"></span><span>Tải danh sách</span></button>
               </div>
-              <datalist id="dubModels" hidden></datalist>
               <div class="helper">Nên chọn model nhỏ, trả lời nhanh: video vẫn chạy trong lúc AI dịch.</div>
             </div>
             <div class="imsg" id="dubAiMsg"></div>
@@ -531,9 +529,6 @@
 
   <div class="flags" id="flags" aria-live="polite"></div>
 
-  <script src="common.js"></script>
-  <script src="ui-select.js"></script>
-  <script src="dub-caption.js"></script>
-  <script src="options.js"></script>
+  <script src="dist/options.js"></script>
 </body>
 </html>

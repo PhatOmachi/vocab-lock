@@ -14,6 +14,9 @@ export function pronFor(p, accent) {
     : { ipa: p.ipaUS || p.ipaUK || '', audio: p.audioUS || p.audioUK || '' };
 }
 
+/** Phiên âm để hiện: tự nhập > từ điển > AI gợi ý. entry: mục của từ trong bộ nhớ phiên âm */
+export const shownIpa = (word, entry, accent) => (word && word.ipaCustom) || pronFor(entry, accent).ipa || (word && word.ipaAI) || '';
+
 const wrapIpa = (t) => {
   t = String(t || '').trim();
   if (!t) return '';

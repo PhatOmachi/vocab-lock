@@ -1,16 +1,13 @@
 /* Smoke test backend soi câu + đọc câu (Task Q1) cho Vocab Lock.
- * Nạp background.js vào vm với chrome + fetch giả, kiểm:
+ * Chạy service worker trong vm với chrome + fetch giả, kiểm:
  *  - aiAnalyzeSentence: lọc pairs > 8, grammar > 3, bỏ phần tử sai kiểu; cache en|vi.
  *  - speakSentence: không key -> chrome.tts.speak; có key -> POST /v1/speak?model=... với
  *    header Authorization: Token ...; 401 -> rơi về chrome.tts và vẫn ok.
  */
-const fs = require('fs');
-const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
 
-const ROOT = path.resolve(__dirname, '../..');
-const { source, backend } = require('./helpers/sources');
+const { backend } = require('./helpers/sources');
 
 const noop = () => {};
 const addL = { addListener: noop };

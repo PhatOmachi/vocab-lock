@@ -1,7 +1,6 @@
-/* Smoke test aiDubBatch (thuyết minh YouTube): chạy background.js thật trong vm, giả chrome + fetch SSE. */
-const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const ROOT = path.resolve(__dirname, '../..');
-const { source, backend } = require('./helpers/sources');
+/* Smoke test aiDubBatch (thuyết minh YouTube): chạy service worker thật trong vm, giả chrome + fetch SSE. */
+const vm = require('vm'), assert = require('assert');
+const { backend } = require('./helpers/sources');
 const noop = () => {}, addL = { addListener: noop };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
