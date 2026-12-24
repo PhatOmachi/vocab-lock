@@ -175,6 +175,4 @@ Màn hình khóa không hiện được ở trang nội bộ của trình duyệ
 Giọng Việt có sẵn trong Microsoft Edge, Chrome không có. Trên Chrome bạn vẫn xem được phụ đề Việt, hoặc dùng [máy chủ TTS riêng](docs/youtube.md#dùng-máy-chủ-tts-của-bạn).
 </details>
 
-Đây là khóa mềm: tắt extension là thoát được. Đừng ăn gian nha 😅
-
 <sub>Ảnh trong tài liệu chụp từ bản 2.19 với danh sách từ và kết quả AI mẫu. Hình video: “An Ocean in Motion”, NASA Goddard.</sub>
