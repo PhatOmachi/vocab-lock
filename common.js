@@ -31,7 +31,8 @@ var VL = (() => {
     quickSource: 'mt',              // Alt+W: 'mt' = Microsoft/Google trước; 'ai' = AI của bạn trước (hiểu ngữ cảnh)
     pageTrMode: 'a',                // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
     pageTrMaxBlocks: 300,           // Dịch trang: trần số khối dịch mỗi lần bật
-    dubVoice: 'edge-female',        // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh
+    dubVoice: 'edge-female',        // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh, 'tts' = máy chủ TTS của người dùng
+    dubEdgeVoice: 'edge-female',    // Thuyết minh: giọng Edge đọc thay khi máy chủ TTS lỗi (= giọng Edge chọn gần nhất)
     dubOrigVolume: 15,              // Thuyết minh: % âm lượng tiếng gốc (0–50)
     dubMaxRate: 1.4,                // Thuyết minh: tốc độ đọc tối đa (1–1.8)
     dubCapFont: '',                 // Phụ đề khi thuyết minh: tên phông trên máy; '' = theo YouTube
@@ -100,6 +101,13 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     try { return new URL(cfg.baseUrl).hostname.replace(/^(www|api)\./, ''); } catch (e) { return 'AI'; }
   }
 
+  /** 30 giọng dựng sẵn của Gemini TTS (đọc được tiếng Việt); 1 = nam */
+  const GEMINI_VOICES = Object.entries({
+    Zephyr: 0, Puck: 1, Charon: 1, Kore: 0, Fenrir: 1, Leda: 0, Orus: 1, Aoede: 0, Callirrhoe: 0, Autonoe: 0, Enceladus: 1, Iapetus: 1, Umbriel: 1,
+    Algieba: 1, Despina: 0, Erinome: 0, Algenib: 1, Rasalgethi: 1, Laomedeia: 0, Achernar: 0, Alnilam: 1, Schedar: 1, Gacrux: 0, Pulcherrima: 0,
+    Achird: 1, Zubenelgenubi: 1, Vindemiatrix: 0, Sadachbia: 1, Sadaltager: 1, Sulafat: 0
+  }).map(([id, male]) => ({ id, male: !!male }));
+
   const MODE_LABELS = {
     meaning: 'Nghĩa của từ',
     reverse: 'Đoán từ',
@@ -114,7 +122,9 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = 'natural';
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = 'altdblclick';
     if (out.quickSource !== 'ai') out.quickSource = 'mt';
-    if (out.dubVoice !== 'edge-male') out.dubVoice = 'edge-female';
+    if (out.dubVoice !== 'edge-male' && out.dubVoice !== 'tts') out.dubVoice = 'edge-female';
+    if (out.dubVoice !== 'tts') out.dubEdgeVoice = out.dubVoice;
+    else if (out.dubEdgeVoice !== 'edge-male') out.dubEdgeVoice = 'edge-female';
     const num = (v, lo, hi, def) => (v !== '' && v != null && Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : def);
     out.dubOrigVolume = num(out.dubOrigVolume, 0, 50, 15);
     out.dubMaxRate = num(out.dubMaxRate, 1, 1.8, 1.4);
@@ -538,7 +548,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
   }
 
   return {
-    DEFAULT_SETTINGS, DEFAULT_MODES, MODE_LABELS, EXTRA_FIELDS, LLM_FORMATS, LLM_PRESETS, llmName, normSettings,
+    DEFAULT_SETTINGS, DEFAULT_MODES, MODE_LABELS, EXTRA_FIELDS, LLM_FORMATS, LLM_PRESETS, GEMINI_VOICES, llmName, normSettings,
     TRANSLATE_STYLES, DEFAULT_TRANSLATE_TEMPLATE, translateTemplate, TRANSLATE_TRIGGERS,
     fold, norm, meanings, check, normEn, checkEn, findInSentence, mask, clean, cleanText, key, uid, newWord, getAll,
     pronFor, ipaToVi, makeSpeaker, viVoice, icon, speakerIcon, TABLE_COLS, COL_LABELS, parseWordTable, csvCell

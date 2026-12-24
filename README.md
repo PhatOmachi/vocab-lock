@@ -142,7 +142,7 @@ Giới hạn: không dịch trong iframe; mỗi lần bật dịch tối đa **3
 
 ### Thuyết minh tiếng Việt cho YouTube
 
-Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nhỏ lại phía sau. **Chỉ chạy trên Microsoft Edge** (Chrome không có sẵn giọng Việt) và cần cấu hình **Mô hình AI**.
+Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nhỏ lại phía sau. Cần cấu hình **Mô hình AI** và dùng **Microsoft Edge**; Chrome không có sẵn giọng Việt nên phải có máy chủ TTS riêng (xem bên dưới).
 
 1. Mở video trên `youtube.com`, bấm nút **VI** (bong bóng thoại) cạnh nút CC trên thanh điều khiển.
 2. Phụ đề tiếng Anh hiện trên video, từ đang được nói có gạch chân. AI của bạn dịch lời thoại thành văn nói, giọng Edge đọc khớp theo hình.
@@ -167,10 +167,21 @@ Nên biết:
 Cài đặt nằm ở tab **Quản lý → Thuyết minh YouTube**:
 
 - **AI dịch lời thoại:** đặt nhà cung cấp, key và model riêng cho thuyết minh để không tranh lượt với dịch từ, dịch trang. Chưa đặt thì dùng chung AI chính. Cùng địa chỉ với AI chính thì để trống key cũng được. Nên chọn model nhỏ, trả lời nhanh.
-- **Giọng đọc & âm lượng:** giọng Hoài My / Nam Minh, âm lượng tiếng gốc, tốc độ đọc tối đa, có nút **Nghe thử**.
+- **Giọng đọc & âm lượng:** giọng Hoài My / Nam Minh, âm lượng tiếng gốc, tốc độ đọc tối đa, có nút **Nghe thử**. Chọn **Máy chủ TTS của bạn** để dùng giọng khác giọng Edge.
 - **Phụ đề trên video:** phông chữ (chọn trong các phông có trên máy), cỡ chữ, vị trí trái / giữa / phải, có khung xem trước. Mặc định theo đúng phông và cỡ phụ đề bạn đặt trong YouTube. Tắt nút CC của YouTube thì phụ đề này cũng ẩn.
 
-**Quyền riêng tư:** chỉ khi bạn bật thuyết minh, lời thoại và tên video, tên kênh mới được gửi tới nhà cung cấp AI bạn đã cấu hình (AI riêng của thuyết minh nếu có); bản dịch được gửi tới Microsoft để tạo giọng đọc. Với video không có phụ đề, tiếng của video chỉ được gửi tới Deepgram sau khi bạn chọn **Nghe video**.
+**Dùng máy chủ TTS của bạn:** dành cho ai tự chạy 9router hoặc máy chủ có `/v1/audio/speech` theo kiểu OpenAI.
+
+1. Mục **Giọng đọc**, chọn **Máy chủ TTS của bạn**.
+2. Điền **Base URL** (dán nguyên endpoint cũng được) và **API key**. Cùng địa chỉ với AI đã lưu thì để trống key.
+3. Chọn **Model** và **Tên giọng**, ví dụ `gemini/gemini-3.1-flash-tts-preview` và `Sadachbia`. Tên giọng đã nằm trong tên model thì để trống ô giọng.
+4. Bấm **Lưu & nghe thử**. Nghe được câu thử thì giọng mới được lưu và dùng ngay.
+
+- Mỗi câu thoại là một lượt gọi, video 10 phút khoảng 80 lượt. Vocab Lock tạo trước 45 giây, mỗi lúc 2 câu.
+- Hết lượt, máy chủ lỗi hoặc chờ quá 7 giây thì giọng Edge đọc thay, lát sau tự thử lại máy chủ.
+- 240 câu gần nhất (khoảng 3 video 10 phút) được giữ trên máy, tua lại hay xem lại không tốn thêm lượt.
+
+**Quyền riêng tư:** chỉ khi bạn bật thuyết minh, lời thoại và tên video, tên kênh mới được gửi tới nhà cung cấp AI bạn đã cấu hình (AI riêng của thuyết minh nếu có); bản dịch được gửi tới Microsoft để tạo giọng đọc, hoặc tới máy chủ TTS của bạn nếu đã đặt. Với video không có phụ đề, tiếng của video chỉ được gửi tới Deepgram sau khi bạn chọn **Nghe video**.
 
 ### Phím tắt
 
@@ -242,6 +253,7 @@ Bấm **Dùng mẫu mặc định để sửa** để chép mẫu này vào ô r
 | `dub.js` | Thuyết minh YouTube: nút trên trình phát, lịch đọc, âm lượng, gọi dịch trước |
 | `dub-core.js` | Thuyết minh YouTube: hàm thuần (đọc phụ đề, chia đoạn, chia dòng, tính tốc độ đọc) |
 | `dub-caption.js` | Thuyết minh YouTube: vẽ phụ đề tiếng Anh, gạch chân từ đang nói, nhận chuột vào từng từ |
+| `dub-tts.js` | Thuyết minh YouTube: tạo trước giọng đọc từ máy chủ TTS của bạn, nghỉ và thử lại khi lỗi |
 | `dub-listen.js` | Thuyết minh video không có phụ đề: nghe trước từng khúc tiếng bằng Deepgram |
 | `dub-audio.js` | Hàm thuần xử lý tiếng: tách khúc WebM/MP4, tìm chỗ lặng để cắt, đóng gói WAV |
 | `yt-hook.js` | Chạy trong trang YouTube: lấy phụ đề và phần tiếng mà trình phát tự tải, bật/trả CC |

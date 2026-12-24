@@ -346,16 +346,45 @@
           <div class="ai-card">
             <div class="head">
               <div class="logo"><span data-icon="speaker"></span></div>
-              <div><div class="h3">Giọng đọc &amp; âm lượng</div><div class="small subtlest">Giọng Việt có sẵn của Microsoft Edge, đọc đè lên tiếng gốc của video</div></div>
+              <div><div class="h3">Giọng đọc &amp; âm lượng</div><div class="small subtlest">Giọng Việt đọc đè lên tiếng gốc của video: giọng có sẵn của Microsoft Edge, hoặc máy chủ TTS của bạn</div></div>
               <span class="lz" id="dubStatus">Đang kiểm tra</span>
             </div>
             <div class="field" style="max-width:360px">
               <label class="flabel" for="dubVoice">Giọng đọc</label>
               <div class="keyrow">
-                <div class="tf"><select id="dubVoice"><option value="edge-female">Hoài My (nữ)</option><option value="edge-male">Nam Minh (nam)</option></select></div>
+                <div class="tf"><select id="dubVoice"><option value="edge-female">Hoài My (nữ)</option><option value="edge-male">Nam Minh (nam)</option><option value="tts" data-desc="Tự cấu hình, vd Gemini TTS qua 9router">Máy chủ TTS của bạn</option></select></div>
                 <button class="btn" id="dubTry" type="button">Nghe thử</button>
               </div>
               <div class="imsg" id="dubMsg"></div>
+            </div>
+            <div class="tts-box" id="ttsBox" hidden>
+              <div class="field">
+                <label class="flabel" for="ttsBase">Base URL</label>
+                <div class="tf"><input type="url" id="ttsBase" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"></div>
+                <div class="helper">Máy chủ có <b>/audio/speech</b> theo kiểu OpenAI, như 9router. Dán nguyên endpoint cũng được.</div>
+              </div>
+              <div class="field">
+                <label class="flabel" for="ttsKey">API key</label>
+                <div class="tf"><input type="password" id="ttsKey" autocomplete="off" spellcheck="false"><button class="ibtn" type="button" data-reveal="ttsKey" title="Hiện / ẩn key"><span data-icon="eye"></span></button></div>
+              </div>
+              <div class="field">
+                <label class="flabel" for="ttsModel">Model</label>
+                <div class="keyrow">
+                  <div class="tf"><input id="ttsModel" placeholder="gemini/gemini-3.1-flash-tts-preview" autocomplete="off" spellcheck="false"></div>
+                  <button class="btn" id="ttsList" type="button"><span data-icon="sync"></span><span>Tải danh sách</span></button>
+                </div>
+              </div>
+              <div class="field" style="max-width:360px">
+                <label class="flabel" for="ttsVoice">Tên giọng</label>
+                <div class="tf"><input id="ttsVoice" placeholder="vd: Sadachbia" autocomplete="off" spellcheck="false"></div>
+                <div class="helper">Để trống nếu tên giọng đã nằm trong tên model.</div>
+              </div>
+              <div class="imsg" id="ttsMsg"></div>
+              <div class="keyrow">
+                <button class="btn primary" id="ttsSave" type="button">Lưu &amp; nghe thử</button>
+                <button class="btn subtle" id="ttsClear" type="button" hidden>Xóa cấu hình</button>
+              </div>
+              <div class="helper">Mỗi câu thoại là một lượt gọi, video 10 phút khoảng 80 lượt. Hết lượt hoặc máy chủ lỗi thì <span id="ttsAlt">giọng Edge</span> đọc thay.</div>
             </div>
             <div class="field" style="max-width:360px">
               <label class="flabel" for="dubOrigVolume">Âm lượng tiếng gốc</label>
@@ -392,7 +421,7 @@
             </div>
           </div>
 
-          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh, lời thoại và tên video được gửi tới AI dịch ở trên, bản dịch được gửi tới Microsoft để tạo giọng. Video không có phụ đề thì cần thêm key Deepgram (nhập ở <a href="#ai">AI &amp; giọng nói</a>): Vocab Lock hỏi trước, bạn đồng ý mới gửi tiếng của video tới Deepgram để nghe, khoảng 0,3 USD cho mỗi giờ video. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
+          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh, lời thoại và tên video được gửi tới AI dịch ở trên, bản dịch được gửi tới Microsoft (hoặc máy chủ TTS của bạn) để tạo giọng. Video không có phụ đề thì cần thêm key Deepgram (nhập ở <a href="#ai">AI &amp; giọng nói</a>): Vocab Lock hỏi trước, bạn đồng ý mới gửi tiếng của video tới Deepgram để nghe, khoảng 0,3 USD cho mỗi giờ video. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
         </div>
       </section>
 

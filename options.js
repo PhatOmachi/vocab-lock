@@ -351,6 +351,7 @@ function fillSettingsForm() {
   $('#dgVoice').value = s.deepgramVoice || 'aura-2-thalia-en';
   for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).value = String(s[id]);
   capDemo.style(s);
+  renderDubVoice();
   $('#tStyle').value = s.translateStyle || 'natural';
   $('#tTrigger').value = s.translateTrigger || 'altdblclick';
   // Ô đang gõ thì không ghi đè để con trỏ khỏi nhảy
@@ -485,6 +486,7 @@ const baseOf = (u) => String(u || '').trim().replace(/\/+$/, '');
 const isLocalUrl = (u) => {
   try { return /^(localhost|127\.|0\.0\.0\.0|\[::1\]|192\.168\.|10\.)|\.local$/.test(new URL(u).hostname); } catch (e) { return false; }
 };
+let ttsCfg = { ready: false, baseUrl: '', hasKey: false }; // cấu hình máy chủ TTS đang lưu (không chứa key)
 const llmKeys = {}; // cấu hình đang lưu của từng ô AI (không chứa key): { main, dub }
 
 /**
@@ -617,6 +619,7 @@ async function loadAiConfig() {
   Object.assign(llmKeys, { main: c.llm, dub: c.dub });
   mainLlm.fill(c.llm);
   dubLlm.fill(c.dub);
+  fillTts(c);
   setStatus('#gStatus', c.llm.ready ? 'ok' : 'none');
   if (c.llm.ready) $('#gStatus').textContent = `Đã kết nối · ${c.llm.name}`;
   setStatus('#dubAiStatus', c.dub.ready || c.llm.ready ? 'ok' : 'none');
@@ -788,7 +791,12 @@ for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', 
 for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tQuickAi', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
 
 /* ---------- Thuyết minh YouTube ---------- */
-for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).addEventListener('change', () => saveSettings());
+for (const id of ['dubOrigVolume', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).addEventListener('change', () => saveSettings());
+$('#dubVoice').addEventListener('change', () => {
+  renderDubVoice();
+  if ($('#dubVoice').value !== 'tts' || ttsCfg.ready) return saveSettings();
+  setMsg($('#ttsMsg'), 'info', 'Điền xong rồi bấm “Lưu & nghe thử” để bắt đầu dùng giọng này.');
+});
 
 // Phông chữ: danh sách lấy từ máy người dùng, gõ tên khác cũng được
 let fonts = [];
@@ -807,11 +815,105 @@ try {
   });
 } catch (e) { fontHelp(); }
 
-VL.viVoice('edge-female').then((v) => {
-  setStatus('#dubStatus', v ? 'ok' : 'none');
-  $('#dubStatus').textContent = v ? 'Sẵn sàng' : 'Không có giọng Việt';
-  if (!v) { $('#dubTry').disabled = true; setMsg($('#dubMsg'), 'info', 'Trình duyệt này không có giọng đọc tiếng Việt. Hãy dùng Microsoft Edge.'); }
+let edgeVoice; // undefined: đang dò; null: trình duyệt không có giọng Việt
+VL.viVoice('edge-female').then((v) => { edgeVoice = v; renderDubVoice(); });
+
+/** Trạng thái và các ô theo giọng đang chọn */
+function renderDubVoice() {
+  const own = $('#dubVoice').value === 'tts';
+  $('#ttsBox').hidden = !own;
+  $('#dubTry').hidden = own; // máy chủ TTS có nút nghe thử riêng
+  $('#dubTry').disabled = edgeVoice === null;
+  $('#ttsAlt').textContent = settings && settings.dubEdgeVoice === 'edge-male' ? 'giọng Nam Minh của Edge' : 'giọng Hoài My của Edge';
+  if (own) {
+    setStatus('#dubStatus', ttsCfg.ready ? 'ok' : 'none');
+    if (ttsCfg.ready) $('#dubStatus').textContent = `TTS · ${ttsCfg.name}`;
+  } else if (edgeVoice !== undefined) {
+    setStatus('#dubStatus', edgeVoice ? 'ok' : 'none');
+    $('#dubStatus').textContent = edgeVoice ? 'Sẵn sàng' : 'Không có giọng Việt';
+  }
+  setMsg($('#dubMsg'), !own && edgeVoice === null ? 'info' : '', !own && edgeVoice === null ? 'Trình duyệt này không có giọng đọc tiếng Việt. Hãy dùng Microsoft Edge, hoặc chọn máy chủ TTS của bạn.' : '');
+}
+
+/* Máy chủ TTS của người dùng (/audio/speech) */
+let ttsModels = [], ttsAudio = null;
+const ttsForm = () => ({ baseUrl: $('#ttsBase').value.trim(), key: $('#ttsKey').value.trim(), model: $('#ttsModel').value.trim(), voice: $('#ttsVoice').value.trim() });
+const ttsCombo = UISelect.combobox($('#ttsModel'), {
+  getItems: () => ttsModels.map((m) => ({ value: m.id, label: m.id })),
+  emptyText: 'Chưa có danh sách — bấm “Tải danh sách” để lấy các model đang có.'
 });
+UISelect.combobox($('#ttsVoice'), {
+  getItems: () => (/gemini/i.test($('#ttsModel').value) || !$('#ttsModel').value
+    ? VL.GEMINI_VOICES.map((v) => ({ value: v.id, label: v.id, desc: v.male ? 'Nam' : 'Nữ' }))
+    : $('#ttsModel').value.includes('/') ? [] : ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'].map((v) => ({ value: v, label: v }))),
+  emptyText: 'Model này không có danh sách giọng, gõ tên giọng bằng tay.', noneText: 'Không có giọng nào khớp'
+});
+
+/** c: cấu hình từ getAiConfig (không chứa key) */
+function fillTts(c) {
+  ttsCfg = c.tts;
+  // Chưa đặt: gợi ý luôn địa chỉ máy chủ riêng đang dùng cho AI, vì thường là cùng một nơi
+  const near = [c.dub, c.llm].find((x) => x.baseUrl && x.preset === 'custom' && x.format === 'openai');
+  $('#ttsBase').value = c.tts.baseUrl || (near ? near.baseUrl : '');
+  $('#ttsModel').value = c.tts.model;
+  $('#ttsVoice').value = c.tts.voice;
+  $('#ttsKey').value = '';
+  $('#ttsClear').hidden = !c.tts.baseUrl;
+  ttsKeyHint();
+  renderDubVoice();
+}
+function ttsKeyHint() {
+  const base = baseOf($('#ttsBase').value.trim().replace(/[?#].*$/, '')).replace(/\/audio\/speech$/i, '');
+  const own = ttsCfg.hasKey && ttsCfg.baseUrl === base;
+  const near = [llmKeys.dub, llmKeys.main].find((x) => x && x.hasKey && x.baseUrl === base);
+  $('#ttsKey').placeholder = own ? `Đã lưu: ${ttsCfg.masked} — để trống để giữ key cũ`
+    : near ? `Để trống để dùng key của ${near === llmKeys.dub ? 'AI dịch lời thoại' : 'AI chính'} (${near.masked})` : 'API key';
+}
+$('#ttsBase').addEventListener('input', ttsKeyHint);
+
+$('#ttsList').addEventListener('click', async () => {
+  $('#ttsList').disabled = true;
+  setMsg($('#ttsMsg'), 'info', 'Đang tải danh sách model…', true);
+  const r = await chrome.runtime.sendMessage({ type: 'listTtsModels', ...ttsForm() });
+  $('#ttsList').disabled = false;
+  if (!r || !r.ok) return setMsg($('#ttsMsg'), 'error', (r && r.error) || 'Không tải được danh sách.');
+  ttsModels = r.models;
+  setMsg($('#ttsMsg'), 'success', r.models.length ? `Có ${r.models.length} model đọc chữ.` : 'Máy chủ không trả về model đọc chữ nào, gõ tên model bằng tay.');
+  $('#ttsModel').focus();
+  if (r.models.length) ttsCombo.open(true);
+});
+
+async function saveTts() {
+  $('#ttsSave').disabled = true;
+  setStatus('#dubStatus', 'busy');
+  setMsg($('#ttsMsg'), 'info', 'Đang tạo giọng đọc thử…', true);
+  const r = await chrome.runtime.sendMessage({ type: 'saveTts', ...ttsForm() });
+  $('#ttsSave').disabled = false;
+  if (!r || !r.ok) {
+    setStatus('#dubStatus', 'err');
+    setMsg($('#ttsMsg'), 'error', (r && r.error) || 'Không gọi được máy chủ TTS.');
+    return;
+  }
+  await loadAiConfig();
+  $('#dubVoice').value = 'tts';
+  await saveSettings();
+  renderDubVoice();
+  const sec = (r.ms / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+  setMsg($('#ttsMsg'), 'success', `Đã lưu, thuyết minh dùng giọng ${r.name}. Câu thử tạo mất ${sec} giây${r.ms > 8000 ? ', hơi chậm: lúc mới bật sẽ phải chờ lâu hơn' : ''}.`);
+  if (ttsAudio) ttsAudio.pause();
+  ttsAudio = new Audio(`data:${r.type};base64,${r.b64}`);
+  ttsAudio.play().catch(() => setMsg($('#ttsMsg'), 'error', 'Máy chủ có trả lời nhưng trình duyệt không phát được âm thanh đó.'));
+}
+$('#ttsSave').addEventListener('click', saveTts);
+$('#ttsClear').addEventListener('click', async () => {
+  if (!confirm('Xóa cấu hình máy chủ TTS (kể cả API key và âm thanh đã lưu) khỏi máy?')) return;
+  await chrome.runtime.sendMessage({ type: 'clearTts' });
+  $('#dubVoice').value = settings.dubEdgeVoice;
+  await saveSettings();
+  setMsg($('#ttsMsg'), '', '');
+  loadAiConfig();
+});
+
 let dubUtt = null; // giữ tham chiếu để trình duyệt không dọn mất khi đang đọc
 $('#dubTry').addEventListener('click', async () => {
   const v = await VL.viVoice($('#dubVoice').value);

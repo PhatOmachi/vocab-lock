@@ -111,6 +111,20 @@ function needsKey(c) {
 }
 const llmReady = (c) => !!(c.baseUrl && c.model && (c.apiKey || !needsKey(c)));
 
+/** Máy chủ TTS theo chuẩn /audio/speech của OpenAI (vd 9router). Dán nguyên endpoint cũng được */
+function normTts(c) {
+  c = c || {};
+  return {
+    baseUrl: normBase(String(c.baseUrl || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').replace(/\/audio\/speech$/i, '')),
+    apiKey: VL.clean(c.apiKey, 400),
+    model: VL.clean(c.model, 200).replace(/\/+$/, ''),
+    voice: VL.clean(c.voice, 120),
+    rev: Number(c.rev) || 0
+  };
+}
+const ttsReady = (c) => llmReady(c);
+const ttsName = (c) => c.voice || c.model.split('/').pop();
+
 async function getSecrets() {
   const { secrets } = await chrome.storage.local.get('secrets');
   const s = { deepgramKey: '', deepgramModel: 'nova-3', msKey: '', msRegion: '', ...(secrets || {}) };
@@ -120,6 +134,7 @@ async function getSecrets() {
   }
   s.llm = normLlm(s.llm);
   s.dubLlm = normLlm(s.dubLlm);
+  s.tts = normTts(s.tts);
   return s;
 }
 /** AI dịch lời thuyết minh YouTube: AI riêng nếu đã cấu hình, không thì dùng AI chính */
@@ -140,7 +155,8 @@ async function refreshCaps(patch = {}) {
   const caps = {
     mic: false, ...aiCaps, ...patch,
     llm: llmReady(s.llm), llmName: llmReady(s.llm) ? VL.llmName(s.llm) : 'AI', deepgram: !!s.deepgramKey,
-    dubLlm: llmReady(dubLlmOf(s)), dubLlmName: llmReady(dubLlmOf(s)) ? VL.llmName(dubLlmOf(s)) : 'AI', dubOwn: llmReady(s.dubLlm)
+    dubLlm: llmReady(dubLlmOf(s)), dubLlmName: llmReady(dubLlmOf(s)) ? VL.llmName(dubLlmOf(s)) : 'AI', dubOwn: llmReady(s.dubLlm),
+    tts: ttsReady(s.tts), ttsName: ttsReady(s.tts) ? ttsName(s.tts) : '', ttsRev: ttsReady(s.tts) ? s.tts.rev : 0
   };
   delete caps.gemini;
   await chrome.storage.local.set({ aiCaps: caps });
@@ -1210,6 +1226,81 @@ async function dubHeardSave(m) {
   return { ok: true };
 }
 
+/* ---------- giọng đọc từ máy chủ TTS của người dùng ---------- */
+
+const TTS_KEEP = 240; // số câu giữ lại để xem lại không tốn lượt gọi (khoảng 3 video 10 phút)
+
+/** Tạo giọng cho một câu tiếng Việt: { b64, type } */
+async function ttsSay(c, text, ms = 25000) {
+  // 9router bỏ lời dặn "đọc bằng tiếng Việt" khi câu có dấu hai chấm đi kèm khoảng trắng, nên đổi thành dấu phẩy
+  const input = text.replace(/\s*:\s+/g, ', ');
+  // Model có tiền tố nhà cung cấp (9router): giọng nối vào đuôi tên. Máy chủ chuẩn OpenAI: giọng là tham số riêng
+  const body = c.model.includes('/')
+    ? { model: [c.model, c.voice].filter(Boolean).join('/'), input, language: 'Vietnamese' }
+    : { model: c.model, input, voice: c.voice || 'alloy' };
+  const res = await fetchT(c.baseUrl + '/audio/speech', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(c) }, body: JSON.stringify(body)
+  }, ms);
+  const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    // Máy chủ trung gian hay gói lỗi hết lượt của nhà cung cấp trong mã 400/502
+    if (res.status === 429 || (res.status !== 401 && /quota|rate.?limit|resource.?exhausted|too many requests/i.test(t))) {
+      throw Object.assign(new AIError('quota', `${VL.llmName(c)} báo hết lượt tạo giọng.`), { wait: Math.min(600, Number(res.headers.get('retry-after')) || 0) });
+    }
+    throw httpErr(c, res.status, t);
+  }
+  if (type.includes('json')) {
+    const j = await res.json().catch(() => null);
+    if (!j || typeof j.audio !== 'string' || j.audio.length < 200) throw new AIError('http', `${VL.llmName(c)} không trả về âm thanh.`);
+    return { b64: j.audio, type: `audio/${VL.clean(j.format, 10).replace(/[^\w-]/g, '') || 'mpeg'}` };
+  }
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength < 200 || /^text\/|xml/.test(type)) throw new AIError('http', `${VL.llmName(c)} không trả về âm thanh, kiểm tra lại Base URL.`);
+  return { b64: bufToB64(buf), type: type.startsWith('audio/') ? type : 'audio/mpeg' };
+}
+
+async function ttsKey(c, text) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode([c.baseUrl, c.model, c.voice, text].join('\n')));
+  return 'https://vocab-lock.invalid/tts/' + [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Một câu cho dub.js. fresh: bỏ bản đã lưu (âm thanh hỏng) và tạo lại */
+async function dubTts(m) {
+  const text = VL.clean(m.text, 1200), c = (await getSecrets()).tts;
+  if (!ttsReady(c)) return { ok: false, code: 'config', error: 'Chưa cấu hình máy chủ TTS.' };
+  if (!text) return { ok: false, code: 'empty', error: 'Không có chữ để đọc.' };
+  let box = null, key = '';
+  try {
+    box = await caches.open('vl-tts');
+    key = await ttsKey(c, text);
+    const hit = m.fresh ? null : await box.match(key);
+    if (hit) return { ok: true, b64: bufToB64(await hit.arrayBuffer()), type: hit.headers.get('content-type') || 'audio/mpeg' };
+  } catch (e) { box = null; }
+  try {
+    const r = await ttsSay(c, text);
+    if (box) {
+      try {
+        await box.put(key, new Response(Uint8Array.from(atob(r.b64), (x) => x.charCodeAt(0)), { headers: { 'content-type': r.type } }));
+        const all = await box.keys();
+        for (const old of all.slice(0, Math.max(0, all.length - TTS_KEEP))) await box.delete(old);
+      } catch (e) { /* hết chỗ thì thôi không lưu */ }
+    }
+    return { ok: true, ...r };
+  } catch (e) {
+    return { ...fail(e), wait: (e && e.wait) || 0 };
+  }
+}
+
+/** Ghép cấu hình TTS từ form. Để trống key: dùng lại key đã lưu của cùng địa chỉ (TTS, AI thuyết minh, AI chính) */
+async function formTts(m) {
+  const s = await getSecrets(), c = normTts({ baseUrl: m.baseUrl, apiKey: m.key, model: m.model, voice: m.voice });
+  for (const old of [s.tts, s.dubLlm, s.llm]) if (!c.apiKey && old.baseUrl === c.baseUrl) c.apiKey = old.apiKey;
+  if (!c.baseUrl) throw new AIError('config', 'Base URL không hợp lệ (phải bắt đầu bằng http:// hoặc https://).');
+  if (needsKey(c) && !c.apiKey) throw new AIError('no-key', 'Nhập API key trước đã.');
+  return c;
+}
+
 /** Dịch nhanh CHỈ nghĩa của từ/cụm từ/câu; không style/template/context, phản hồi ngắn để nhanh nhất */
 async function quickMeaningAI(text, context = '', timeout = 15000) {
   if (!text) return { ok: false, error: 'Không có chữ để dịch.' };
@@ -1939,6 +2030,7 @@ const handlers = {
       ok: true,
       llm: pub(s.llm),
       dub: pub(s.dubLlm),
+      tts: { baseUrl: s.tts.baseUrl, model: s.tts.model, voice: s.tts.voice, hasKey: !!s.tts.apiKey, masked: mask(s.tts.apiKey), ready: ttsReady(s.tts), name: ttsName(s.tts) },
       deepgram: { set: !!s.deepgramKey, masked: mask(s.deepgramKey), model: s.deepgramModel },
       ms: { set: !!s.msKey, masked: mask(s.msKey), region: s.msRegion || '' }
     };
@@ -1986,6 +2078,47 @@ const handlers = {
     await saveSecrets(m.slot === 'dub' ? { dubLlm: null } : { llm: null });
     await refreshCaps();
     return { ok: true };
+  },
+
+  /** Lưu máy chủ TTS sau khi đọc thử được; trả luôn âm thanh để trang cài đặt phát */
+  async saveTts(m) {
+    try {
+      const c = await formTts(m);
+      if (!c.model) return { ok: false, code: 'need-model', error: 'Chọn hoặc gõ tên model rồi bấm lưu lại.' };
+      const t0 = Date.now();
+      const r = await ttsSay(c, 'Chào bạn, mình sẽ thuyết minh video cho bạn. Nghe ổn thì mình bắt đầu nhé!', 45000);
+      await saveSecrets({ tts: { ...c, rev: Date.now() } });
+      await refreshCaps();
+      return { ok: true, ms: Date.now() - t0, name: ttsName(c), ...r };
+    } catch (e) {
+      return fail(e);
+    }
+  },
+
+  async clearTts() {
+    await saveSecrets({ tts: null });
+    await refreshCaps();
+    try { await caches.delete('vl-tts'); } catch (e) { /* bỏ qua */ }
+    return { ok: true };
+  },
+
+  /** Model đọc chữ của máy chủ: 9router có danh sách riêng ở /models/tts, nơi khác thì lọc từ /models */
+  async listTtsModels(m) {
+    try {
+      const c = await formTts(m);
+      for (const path of ['/models/tts', '/models']) {
+        const res = await fetchT(c.baseUrl + path, { headers: authHeaders(c) }, 12000);
+        const text = await res.text();
+        if (!res.ok) { if (path === '/models' || res.status === 401) throw httpErr(c, res.status, text); continue; }
+        let arr = [];
+        try { const d = JSON.parse(text); arr = Array.isArray(d) ? d : d.data || d.models || []; } catch (e) { /* không phải JSON */ }
+        const models = arr.map((x) => ({ id: String((x && (x.id || x.name)) || '') })).filter((x) => x.id && (path !== '/models' || /tts|speech|voice|audio/i.test(x.id)));
+        if (models.length || path === '/models') return { ok: true, models };
+      }
+      return { ok: true, models: [] };
+    } catch (e) {
+      return fail(e);
+    }
   },
 
   async saveDeepgram(m) {
@@ -2163,7 +2296,7 @@ const handlers = {
     return { ok: true };
   },
 
-  dubListen, dubHeard, dubHeardSave,
+  dubListen, dubHeard, dubHeardSave, dubTts,
 
   async recStart(m) {
     const s = await getSecrets();
@@ -2197,7 +2330,7 @@ const handlers = {
 
 // Việc chỉ đọc / gọi mạng thì chạy song song, không chặn việc chấm bài
 const PARALLEL = new Set(['getPron', 'speak', 'speakSentence', 'backfillPron', 'getCaps', 'getAiConfig', 'listLlmModels', 'saveLlm', 'clearLlm', 'saveDeepgram', 'saveMsTranslator',
-  'aiFill', 'aiGrade', 'aiTranslate', 'aiTranslateBatch', 'pageTrStart', 'aiQuickMeaning', 'aiExplain', 'aiAnalyzeSentence', 'aiOcr', 'dubListen', 'dubHeard', 'dubHeardSave', 'openOptions', 'recStart', 'recStop', 'recCancel']);
+  'aiFill', 'aiGrade', 'aiTranslate', 'aiTranslateBatch', 'pageTrStart', 'aiQuickMeaning', 'aiExplain', 'aiAnalyzeSentence', 'aiOcr', 'dubListen', 'dubHeard', 'dubHeardSave', 'dubTts', 'saveTts', 'clearTts', 'listTtsModels', 'openOptions', 'recStart', 'recStop', 'recCancel']);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target === 'vl-offscreen') return false;

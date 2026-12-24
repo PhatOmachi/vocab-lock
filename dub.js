@@ -1,5 +1,6 @@
 /* Vocab Lock – Thuyết minh tiếng Việt cho YouTube: nút trên trình phát, lịch đọc, âm lượng.
-   Phụ đề Anh (yt-hook.js) -> đoạn đọc (dub-core.js) -> AI dịch (background, 'aiDubBatch') -> giọng vi-VN của Edge.
+   Phụ đề Anh (yt-hook.js) -> đoạn đọc (dub-core.js) -> AI dịch (background, 'aiDubBatch') -> giọng vi-VN của Edge,
+   hoặc máy chủ TTS của người dùng (dub-tts.js; lỗi thì giọng Edge đọc thay).
    Video không có phụ đề: S.ear (dub-listen.js) nghe tiếng video bằng Deepgram rồi thêm dần đoạn đọc vào S.units.
    Phụ đề Anh trên màn hình do dub-caption.js vẽ; đưa chuột vào một từ thì dừng video và mở hộp dịch nhanh của content.js. */
 (() => {
@@ -11,7 +12,8 @@
   const BATCH = 15;          // số đoạn tối đa một lượt (background.js cũng chỉ nhận chừng này)
   const HOLD_MAX = 8000;     // giữ hình chờ bản dịch tối đa (ms)
   const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ Deepgram nghe
-  const HOLD_TEXT = { translate: 'Đang dịch…', listen: 'Đang nghe video…', speech: '' };
+  const VOICE_MAX = 7000;    // giữ hình chờ máy chủ TTS tối đa (ms), lâu hơn thì giọng Edge đọc câu đó
+  const HOLD_TEXT = { translate: 'Đang dịch…', listen: 'Đang nghe video…', voice: 'Đang tạo giọng đọc…', speech: '' };
   const LATE_MAX = 2;        // giọng trễ hình quá số giây này thì giữ hình
   const STALL = 7000;        // lượt dịch im quá số ms này mà sắp phải đọc thì xin lại ở lượt khác
   const AI_TRIES = 8;        // AI lỗi liên tiếp bấy nhiêu lần (khoảng 1 phút) mới tắt thuyết minh
@@ -162,7 +164,7 @@
       vid, v, ear: null, cap: null, peek: null, rest: null, ready: false, units: [], vi: new Map(), asked: new Map(), retried: new Set(), dead: new Set(), streams: new Set(),
       next: 0, cur: null, hold: '', holdAt: 0, open: false, ad: false, locked: false, first: true, noHold: false, selfPlay: false,
       base: v.volume, setVol: v.volume, rate: v.playbackRate, setRate: v.playbackRate,
-      cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, aiErr: '', batch: BATCH, told: false, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, timer: 0
+      cps: VLDUB.CPS, lag: 0.6, fails: 0, aiFails: 0, aiErr: '', batch: BATCH, told: false, waitUntil: 0, title: '', channel: '', cfg: VL.normSettings(), voice: null, tts: null, ttsRev: 0, timer: 0
     };
     paintButton();
     say('Đang lấy phụ đề tiếng Anh…');
@@ -173,9 +175,10 @@
     me.cfg = d.settings;
     me.locked = !!d.pendingQuiz;
     if (!d.caps.llm && !d.caps.dubLlm) return failWith('Cần cấu hình AI để dịch lời thoại.', { settings: 'dub' });
-    const [voice, cap] = await Promise.all([VL.viVoice(me.cfg.dubVoice), loadCaptions(vid)]);
+    const own = me.cfg.dubVoice === 'tts' && d.caps.tts;
+    const [voice, cap] = await Promise.all([VL.viVoice(me.cfg.dubEdgeVoice, own ? 800 : 3000), loadCaptions(vid)]);
     if (S !== me) return;
-    if (!voice) return failWith('Trình duyệt này không có giọng đọc tiếng Việt. Hãy mở video bằng Microsoft Edge.');
+    if (!voice && !own) return failWith('Trình duyệt này không có giọng đọc tiếng Việt. Hãy mở video bằng Microsoft Edge, hoặc đặt máy chủ TTS riêng trong cài đặt.', { settings: 'dub' });
     if (cap.live) return failWith('Chưa hỗ trợ thuyết minh cho video phát trực tiếp.');
     if (cap.status === 'no-english' && cap.asr) return failWith(NOT_ENGLISH);
     if (cap.status === 'no-captions' || cap.status === 'no-english') {
@@ -204,6 +207,8 @@
     }
 
     me.voice = voice;
+    me.caps = d.caps;
+    pickVoice();
     me.title = String(cap.title || '').slice(0, 200);
     me.channel = String(cap.channel || '').slice(0, 100);
     me.ready = true;
@@ -226,6 +231,7 @@
     clearInterval(me.timer);
     for (const st of me.streams) st.drop();
     if (me.ear) me.ear.stop();
+    if (me.tts) me.tts.stop();
     for (const [type, fn] of Object.entries(ON)) me.v.removeEventListener(type, fn);
     try {
       if (Math.abs(me.v.playbackRate - me.setRate) < 0.005) me.v.playbackRate = me.rate;
@@ -235,6 +241,23 @@
     hookCmd({ cmd: 'restoreCc' });
     say('');
     paintButton();
+  }
+
+  /** Dùng máy chủ TTS hay giọng Edge, theo cài đặt hiện tại. Đổi cấu hình giữa chừng thì bỏ âm thanh cũ */
+  function pickVoice() {
+    const me = S, rev = me.cfg.dubVoice === 'tts' && me.caps.tts ? me.caps.ttsRev || 1 : 0;
+    if (rev === me.ttsRev) return;
+    if (me.tts) me.tts.stop();
+    if (me.rest && me.rest.clip) me.rest = null;
+    me.ttsRev = rev;
+    me.tts = !rev ? null : VLTTS.create({
+      onReady() { if (S === me && me.hold === 'voice') tick(); },
+      onTrouble(error, off) {
+        if (S !== me || !me.voice || (me.ttsTold && !off)) return; // không có giọng Edge đọc thay: tick() tự báo khi tới câu cần đọc
+        me.ttsTold = true; // hết lượt theo phút thì cứ lặp lại, báo một lần là đủ
+        say(`${error} ${off ? 'Đang đọc bằng giọng Edge.' : 'Tạm đọc bằng giọng Edge, lát nữa thử lại.'}`, { ms: 8000, buttons: [setupBtn('dub')] });
+      }
+    });
   }
 
   /* ---------- video không có phụ đề: lời nghe được thêm dần ---------- */
@@ -346,7 +369,7 @@
   function wait(why) {
     if (S.open) return;
     if (!S.hold) return hold(why);
-    if (S.hold !== why) { S.hold = why; say(HOLD_TEXT[why]); }
+    if (S.hold !== why) { S.hold = why; if (why === 'voice') S.holdAt = Date.now(); say(HOLD_TEXT[why]); }
     if (Date.now() - S.holdAt > (S.ear ? HOLD_MAX_EAR : HOLD_MAX)) { S.hold = ''; openOriginal(); playOn(); }
   }
   /** Tự phát tiếp: đánh dấu để sự kiện 'play' không bị hiểu là người xem bấm (sẽ làm nhảy mất đoạn) */
@@ -394,6 +417,7 @@
       if (S.v.muted) cancelSpeech();
       if (Math.abs(S.v.volume - S.setVol) < 0.004) return;
       S.base = S.v.volume; // người xem vừa chỉnh: lấy làm mức gốc mới
+      if (S.cur && S.cur.audio) S.cur.audio.volume = voiceVol();
       if (!S.open) duck(); else S.setVol = S.v.volume;
     },
     ratechange() {
@@ -440,7 +464,7 @@
     if (S.rest) { // vừa phát tiếp: đọc nốt câu đang dở
       const r = S.rest;
       S.rest = null;
-      if (Math.abs(t - r.t) < 1500 && !S.v.muted) return speak(r.u, r.vi, t, { from: r.t });
+      if (Math.abs(t - r.t) < 1500 && !S.v.muted) return r.clip ? speakClip(r.u, r.vi, t, r.clip, { from: r.t, pos: r.pos }) : speak(r.u, r.vi, t, { from: r.t });
       S.next = VLDUB.locate(S.units, t);
     }
     if (S.hold === 'speech') release();
@@ -451,7 +475,8 @@
     }
     if (!u) { if (S.hold) release(); return; }
     if (S.hold && !S.v.muted && !S.vi.has(u.id) && !S.dead.has(u.id) && u.s - t < 4000) return wait('translate'); // sắp phải chờ dịch, giữ luôn cho khỏi giật
-    if (t < u.s - Math.min(1, S.lag) * 1000 * S.rate) { if (S.hold) release(); return; } // gọi sớm để bù lúc Edge tải giọng
+    const made = S.tts ? S.tts.status(u.id) : 'no'; // âm thanh từ máy chủ TTS của câu này
+    if (t < u.s - (made === 'ok' ? 0.05 : Math.min(1, S.lag)) * 1000 * S.rate) { if (S.hold) release(); return; } // gọi sớm để bù lúc Edge tải giọng
     if (S.v.muted) { if (S.hold) release(); if (t > u.s) S.next++; return; }
     if (S.dead.has(u.id)) { openOriginal('Có câu AI không dịch được, tạm phát tiếng gốc…'); S.next++; return; }
     const vi = S.vi.get(u.id);
@@ -461,12 +486,74 @@
       if (S.hold || t >= u.s - 60) wait('translate');
       return;
     }
+    if (made === 'soon' && !(S.voice && (S.tts.resting || (S.hold === 'voice' && Date.now() - S.holdAt > VOICE_MAX)))) {
+      if (S.open) { if (t > u.s + u.d * 500) S.next++; return; }
+      if (S.hold || t >= u.s - 60) wait('voice');
+      return;
+    }
+    if (made === 'no' && !S.voice) {
+      if (S.tts.off) return failWith(S.tts.off, { settings: 'dub', retry: true });
+      openOriginal('Máy chủ TTS đang lỗi, tạm phát tiếng gốc…');
+      if (S.hold) release();
+      S.next++;
+      return;
+    }
     if (S.open) { S.open = false; duck(); say(''); }
     if (S.hold) release();
-    speak(u, vi, t);
+    if (made === 'ok') speakClip(u, vi, t, S.tts.clip(u.id)); else speak(u, vi, t);
   }
 
   /* ---------- đọc ---------- */
+
+  const voiceVol = () => Math.min(1, S.base * 2);
+
+  /** Ngắt tiếng của câu đang đọc, giọng Edge hay âm thanh tạo sẵn */
+  function hush(cur) {
+    if (!cur.audio) return speechSynthesis.cancel();
+    cur.audio.pause();
+    cur.audio.removeAttribute('src');
+  }
+
+  /** Phát câu đã tạo sẵn ở máy chủ TTS. pos: đọc nốt từ giây thứ mấy của âm thanh */
+  function speakClip(u, vi, t, clip, { from = u.s, pos = clip.a } = {}) {
+    S.next = S.units.indexOf(u) + 1;
+    const nx = S.units[S.next], rate = S.rate;
+    const win = ((nx ? nx.s : u.s + u.d * 1000) - from) / 1000;
+    const plan = VLDUB.planSpeech({ need: clip.z - pos, gap: 0.2, win, rate, late: (t - from) / 1000 / rate, maxRate: S.cfg.dubMaxRate });
+    const audio = new Audio(clip.url);
+    audio.defaultPlaybackRate = audio.playbackRate = plan.voice; // trình duyệt giữ nguyên cao độ khi đổi tốc độ
+    audio.volume = voiceVol();
+    audio.currentTime = pos;
+    const cur = S.cur = { u, vi, clip, audio, timers: [] };
+    S.noHold = false;
+    setRate(plan.video);
+    const later = (fn, ms) => cur.timers.push(setTimeout(() => { if (S && S.cur === cur) fn(); }, ms));
+    const done = (ok) => {
+      if (!S || S.cur !== cur) return;
+      cur.timers.forEach(clearTimeout);
+      S.cur = null;
+      hush(cur);
+      setRate(S.rate);
+      if (ok) { S.fails = 0; return tick(); }
+      if (S.voice) return speak(u, vi, nowMs(), { from }); // âm thanh không phát được: giọng Edge đọc thay
+      openOriginal('Có câu không phát được, tạm phát tiếng gốc…');
+      tick();
+    };
+    audio.onplaying = () => {
+      if (cur.started || !S || S.cur !== cur) return;
+      cur.started = performance.now();
+      if (!S.told) { S.told = true; say(RUNNING, { ms: 4000 }); }
+      later(() => done(true), ((clip.z - pos) / plan.voice) * 1000); // phần sau đó là khoảng lặng
+    };
+    audio.onended = () => done(true);
+    audio.onerror = () => done(false);
+    later(() => { if (!cur.started) done(false); }, 4000);
+    audio.play().catch((e) => {
+      if (!S || S.cur !== cur) return;
+      if (e && e.name === 'NotAllowedError') return failWith('Trình duyệt chưa cho phát tiếng. Bấm vào video một lần rồi bật lại nhé.');
+      done(false);
+    });
+  }
 
   /** from: mốc video (ms) mà phần chữ này bắt đầu, khác đầu đoạn khi đọc nốt câu dở */
   function speak(u, vi, t, { tries = 0, from = u.s } = {}) {
@@ -478,7 +565,7 @@
     utt.voice = S.voice;
     utt.lang = 'vi-VN';
     utt.rate = plan.voice;
-    utt.volume = Math.min(1, S.base * 2);
+    utt.volume = voiceVol();
     const cur = S.cur = { u, vi, utt, rate: plan.voice, at: performance.now(), started: 0, b0: 0, b1: 0, ch: 0, timers: [] }; // giữ utt để trình duyệt không dọn mất
     S.noHold = false;
     setRate(plan.video);
@@ -543,7 +630,7 @@
     if (!cur) return;
     S.cur = null;
     cur.timers.forEach(clearTimeout);
-    speechSynthesis.cancel();
+    hush(cur);
     if (cur.slow && !cur.started) say('');
     setRate(S.rate);
   }
@@ -552,7 +639,10 @@
   function keepRest() {
     const cur = S && S.cur;
     if (!cur) return;
-    S.rest = cur.tail ? null : { u: cur.u, vi: cur.vi.slice(cur.ch), t: nowMs() };
+    if (cur.audio) {
+      const pos = Math.max(cur.clip.a, cur.audio.currentTime - 0.25); // lùi một chút cho khỏi cụt chữ
+      S.rest = cur.clip.z - pos < 0.5 ? null : { u: cur.u, vi: cur.vi, t: nowMs(), clip: cur.clip, pos };
+    } else S.rest = cur.tail ? null : { u: cur.u, vi: cur.vi.slice(cur.ch), t: nowMs() };
     cancelSpeech();
   }
 
@@ -573,6 +663,7 @@
   }
 
   function pump() {
+    if (S.tts && !S.v.muted) S.tts.feed(S.units, S.next, S.vi, nowMs(), S.dead);
     if (busy() >= 2 || S.streams.size >= 4 || S.aiFails >= AI_TRIES || Date.now() < S.waitUntil) return;
     const sec = 1000 * Math.max(1, S.rate);
     const lacks = (u) => !S.vi.has(u.id) && !S.asked.has(u.id) && !S.dead.has(u.id);
@@ -660,12 +751,14 @@
         S.locked = !!c.pendingQuiz.newValue;
         if (S.locked) keepRest(); else if (S.hold) release();
       }
+      if (c.aiCaps && S.ready) { S.caps = c.aiCaps.newValue || {}; pickVoice(); }
       if (c.settings) {
         S.cfg = VL.normSettings(c.settings.newValue);
         if (S.cap) S.cap.style(S.cfg);
         if (S.ready && !S.open && !inAd()) duck();
         const me = S;
-        VL.viVoice(S.cfg.dubVoice, 0).then((v) => { if (S === me && v) me.voice = v; });
+        if (S.ready) pickVoice();
+        VL.viVoice(S.cfg.dubEdgeVoice, 0).then((v) => { if (S === me && v) me.voice = v; });
       }
     });
   } catch (e) { /* extension vừa cập nhật */ }

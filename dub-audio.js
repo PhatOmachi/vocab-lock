@@ -198,6 +198,18 @@ var VLAUD = (() => {
     return true;
   }
 
+  /** Phần có tiếng: [giây bắt đầu, giây kết thúc], null nếu im lặng. Máy chủ TTS hay chừa khoảng lặng ở hai đầu */
+  function voiced(pcm) {
+    const w = SR * 0.02 | 0;
+    let a = -1, z = -1;
+    for (let p = 0; p < pcm.length; p += w) {
+      let e = 0, n = 0;
+      for (let i = p; i < Math.min(pcm.length, p + w); i++) { e += pcm[i] * pcm[i]; n++; }
+      if (Math.sqrt(e / n) > 0.008) { if (a < 0) a = p; z = p + n; }
+    }
+    return a < 0 ? null : [Math.max(0, a / SR - 0.04), Math.min(pcm.length / SR, z / SR + 0.1)];
+  }
+
   /** Float32 -1..1, 16 kHz một kênh -> file WAV 16 bit */
   function wav(pcm) {
     const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
@@ -217,6 +229,6 @@ var VLAUD = (() => {
   }
   const fromB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 
-  return { SR, makeTrack, quietest, silent, wav, toB64, fromB64 };
+  return { SR, makeTrack, quietest, silent, voiced, wav, toB64, fromB64 };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = VLAUD;

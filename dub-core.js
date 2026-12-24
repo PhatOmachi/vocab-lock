@@ -172,12 +172,12 @@ var VLDUB = (() => {
   /**
    * Chọn tốc độ giọng và tốc độ video cho một đoạn.
    * win: giây video tới đoạn kế; late: giây thật đã trễ; rate: tốc độ người xem chọn.
+   * need: số giây đọc ở 1x nếu đã biết (âm thanh tạo sẵn), không thì ước theo số chữ; gap: khoảng hở trước đoạn kế.
    * Trả { voice, video, over } — over = số giây thật vẫn bị lố sau khi đã tăng/giảm hết mức.
    */
-  function planSpeech({ vi, win, rate = 1, late = 0, cps = CPS, maxRate = 1.4 }) {
+  function planSpeech({ vi, win, rate = 1, late = 0, cps = CPS, maxRate = 1.4, gap = PAUSE, need = String(vi || '').length / cps + innerStops(vi) * PAUSE }) {
     const top = rate > 1 ? Math.min(2, maxRate * rate) : maxRate;
-    const need = String(vi || '').length / cps + innerStops(vi) * PAUSE;
-    const avail = Math.max(0.5, win / rate - Math.max(0, late) - PAUSE);
+    const avail = Math.max(0.5, win / rate - Math.max(0, late) - gap);
     const voice = Math.min(top, Math.max(1, need / avail));
     const left = need / voice;
     const video = left > avail * 1.02 ? rate * Math.max(MIN_VIDEO, avail / left) : rate;
