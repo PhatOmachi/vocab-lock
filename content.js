@@ -480,7 +480,8 @@
     return { el: b, rc };
   }
 
-  function ensureHost() {
+  /** atRoot: gắn thẳng vào trang (màn hình khóa). Còn lại, trang đang toàn màn hình thì phải nằm trong phần tử đó mới thấy được */
+  function ensureHost(atRoot = !!lock) {
     if (!host) {
       host = document.createElement('vocab-lock-ui');
       const st = host.style; // dùng CSSOM để không bị CSP của trang chặn
@@ -499,7 +500,9 @@
       root.addEventListener('keydown', onRootKey);
       for (const t of STOP_INSIDE) root.addEventListener(t, (e) => e.stopPropagation());
     }
-    if (document.documentElement && !host.isConnected) document.documentElement.appendChild(host);
+    const fs = atRoot ? null : document.fullscreenElement;
+    const home = fs && !/^(VIDEO|IFRAME|IMG|CANVAS)$/.test(fs.tagName) ? fs : document.documentElement;
+    if (home && host.parentNode !== home) home.appendChild(host);
   }
 
   function onRootKey(e) {
@@ -614,7 +617,7 @@
     hideQuick();
     closeTranslate();
     closeOcr();
-    ensureHost();
+    ensureHost(true);
 
     lock = { sig, wordId: w.id, word: w, pq, mode, phase: 'ask', attempts: pq.attempts || 0, el: {} };
     const head = h('header', { class: 'mhead' },
@@ -1326,8 +1329,16 @@
   function onDocMouseDown(e) {
     resetCtrlTap(); // chuột chen vào giữa hai lần nhấn Ctrl -> không còn là "nhấn 2 lần"
     if (eventInUi(e)) return; // bấm bên trong shadow root (nút/bong bóng) không tính là bấm ra ngoài
+    if (e.target && e.target.localName === 'vl-cap') return; // từ trong phụ đề thuyết minh: dub.js tự lo
     hideQuick();
     closeTranslate();
+  }
+
+  /** Vào / thoát toàn màn hình: mọi thứ đổi chỗ, bong bóng cũ không còn đúng vị trí */
+  function onFullscreen() {
+    hideQuick();
+    closeTranslate();
+    if (host && host.isConnected) ensureHost();
   }
 
   function onAnyScroll() {
@@ -1395,6 +1406,7 @@
     }
     const left = Math.max(m, Math.min(rect.left, vw - w - m));
     let top = rect.bottom + m;
+    if (rect.above && rect.top - hgt - m >= m) top = rect.top - hgt - m; // phụ đề video: ưu tiên hiện phía trên
     if (top + hgt > vh - m) {
       const above = rect.top - hgt - m;
       if (above >= m) top = above;
@@ -2476,6 +2488,16 @@
     }
   }
 
+  /** Cho dub.js (cùng thế giới script) mở đúng hộp dịch nhanh của Alt+W cho từ trong phụ đề */
+  window.VLUI = {
+    quick: (text, context, rect) => openTranslate(text, { quick: true, context, rect }),
+    /** Chỉ đóng hộp dịch nhanh, không đụng hộp Chi tiết / Lưu từ đang mở */
+    close() { if (tr && tr.quick) closeTranslate(); },
+    /** '' = không mở gì; 'quick' = hộp dịch nhanh; 'more' = người dùng đang xem Chi tiết, lưu từ hoặc dịch vùng */
+    get mode() { return saveBox || ocr || selLayer || (tr && !tr.quick) ? 'more' : tr ? 'quick' : ''; },
+    get host() { return host; }
+  };
+
   function teardown() {
     if (!alive) return;
     alive = false;
@@ -2493,6 +2515,7 @@
     document.removeEventListener('keydown', onTriggerKeyDown, true);
     document.removeEventListener('keyup', onTriggerKeyUp, true);
     window.removeEventListener('scroll', onAnyScroll, true);
+    document.removeEventListener('fullscreenchange', onFullscreen);
     document.removeEventListener(TEARDOWN_EVT, teardown);
     try { chrome.storage.onChanged.removeListener(onStorage); } catch (e) {}
     try { chrome.runtime.onMessage.removeListener(onMsg); } catch (e) {}
@@ -2509,6 +2532,7 @@
   document.addEventListener('keydown', onTriggerKeyDown, true);
   document.addEventListener('keyup', onTriggerKeyUp, true);
   window.addEventListener('scroll', onAnyScroll, true);
+  document.addEventListener('fullscreenchange', onFullscreen);
   document.addEventListener(TEARDOWN_EVT, teardown);
   chrome.storage.onChanged.addListener(onStorage);
   chrome.runtime.onMessage.addListener(onMsg);

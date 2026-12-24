@@ -45,7 +45,7 @@ var VLDUB = (() => {
   const STOP = /[.?!…]["'”’)]*$/, CLAUSE = /[,;:–—]["'”’)]*$/;
 
   /**
-   * Gộp từ thành đoạn đọc. s = mốc bắt đầu (ms), d = số giây tới đoạn kế.
+   * Gộp từ thành đoạn đọc. s = mốc bắt đầu (ms), d = số giây tới đoạn kế, w = mốc bắt đầu của từng từ (ms).
    * Ưu tiên ngắt ở cuối câu; câu dài thì ngắt ở dấu phẩy; không có dấu câu thì ngắt ở chỗ nghỉ dài nhất.
    * Dài nhất khoảng 13,5 giây. until (ms): mốc hết lời, dùng tính độ dài đoạn cuối.
    */
@@ -59,7 +59,8 @@ var VLDUB = (() => {
     let a = 0; // từ đầu tiên của đoạn đang gộp
     const flush = (to) => {
       if (to < a) return;
-      units.push({ id: units.length + 1, s: list[a].s, en: list.slice(a, to + 1).map((w) => w.t).join(' ').slice(0, 800) });
+      const part = list.slice(a, to + 1);
+      units.push({ id: units.length + 1, s: list[a].s, en: part.map((w) => w.t).join(' ').slice(0, 800), w: part.map((w) => w.s) });
       a = to + 1;
     };
     /** Chỗ ngắt đỡ gượng nhất khi câu quá dài: khoảng nghỉ lớn nhất trong nửa sau của đoạn */
@@ -115,19 +116,48 @@ var VLDUB = (() => {
     return { units, rest };
   }
 
-  /** Chia một đoạn thành các dòng phụ đề ngắn: [{ s, e (giây), text }] */
-  function toCues(u, max = 84) {
-    const lines = [];
-    let cur = '';
-    for (const w of u.en.split(' ')) {
-      if (cur && (cur.length + w.length + 1 > max || (cur.length > max * 0.6 && /[.?!,;:…]$/.test(cur)))) { lines.push(cur); cur = ''; }
-      cur += (cur ? ' ' : '') + w;
+  const LINGER = 3000;   // phụ đề ở lại tối đa bao lâu sau từ cuối (ms)
+  const WORD_MAX = 1200; // người nói nghỉ lâu hơn chừng này thì thôi gạch chân từ vừa nói (ms)
+
+  /**
+   * Chia một đoạn thành các dòng phụ đề ngắn: [{ s, e, words: [{ t, s, e }] }], mốc tính bằng ms.
+   * Đoạn không có mốc từng từ (u.w) thì chia thời gian theo số ký tự.
+   */
+  function capLines(u, max = 84) {
+    const list = u.en.split(' '), end = u.s + u.d * 1000;
+    let at = u.w;
+    if (!Array.isArray(at) || at.length < list.length) {
+      const total = u.en.length + 1, span = Math.min(end - u.s, total * 90); // người nói chậm nhất cũng khoảng 11 ký tự/giây
+      let n = 0;
+      at = list.map((t) => { const s = u.s + (span * n) / total; n += t.length + 1; return s; });
     }
-    if (cur) lines.push(cur);
-    const total = lines.reduce((n, l) => n + l.length, 0) || 1;
-    let at = u.s / 1000;
-    return lines.map((text) => { const s = at; at += (Math.min(u.d, 14) * text.length) / total; return { s, e: at, text }; });
+    const lines = [];
+    let cur = null, len = 0;
+    list.forEach((t, i) => {
+      const s = at[i], next = i + 1 < list.length ? at[i + 1] : end;
+      const full = cur && (len + t.length + 1 > max || (len > max * 0.6 && /[.?!,;:…]$/.test(cur.words[cur.words.length - 1].t)));
+      if (!cur || full) { if (cur) cur.e = s; cur = { s, e: end, words: [] }; lines.push(cur); len = -1; }
+      cur.words.push({ t, s, e: Math.min(next, s + WORD_MAX) });
+      len += t.length + 1;
+    });
+    if (cur) cur.e = Math.min(end, cur.words[cur.words.length - 1].s + LINGER);
+    return lines;
   }
+
+  const lineCache = new WeakMap();
+  /** Dòng phụ đề và từ đang nói ở mốc t (ms): { unit, line, i } (i = -1: đang nghỉ giữa hai từ), null nếu không có lời */
+  function captionAt(units, t) {
+    let a = 0, b = units.length; // tìm đoạn cuối cùng bắt đầu trước t
+    while (a < b) { const m = (a + b) >> 1; if (units[m].s <= t) a = m + 1; else b = m; }
+    const unit = units[a - 1];
+    if (!unit) return null;
+    if (!lineCache.has(unit)) lineCache.set(unit, capLines(unit));
+    const line = lineCache.get(unit).find((l) => l.s <= t && t < l.e);
+    return line ? { unit, line, i: line.words.findIndex((w) => w.s <= t && t < w.e) } : null;
+  }
+
+  /** Từ để tra nghĩa: bỏ dấu câu dính ở hai đầu */
+  const bareWord = (t) => String(t || '').replace(/^[^\p{L}\p{N}$€£]+|[^\p{L}\p{N}%+#]+$/gu, '');
 
   /** Đoạn nên đọc khi đang ở mốc t (ms): đoạn hiện tại nếu mới qua chưa tới một nửa, không thì đoạn kế */
   function locate(units, t) {
@@ -160,6 +190,6 @@ var VLDUB = (() => {
     return m ? m.index : 0;
   }
 
-  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, settle, toCues, locate, innerStops, planSpeech, lastWordAt };
+  return { CPS, PAUSE, parseJson3, charBudget, buildUnits, settle, capLines, captionAt, bareWord, locate, innerStops, planSpeech, lastWordAt };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = VLDUB;

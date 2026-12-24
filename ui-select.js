@@ -201,7 +201,7 @@ var UISelect = (() => {
   }
 
   /** Ô nhập tự do + danh sách gợi ý lọc theo chữ đang gõ (thay <datalist>) */
-  function combobox(input, { getItems, emptyText }) {
+  function combobox(input, { getItems, emptyText, noneText = 'Không có model nào khớp' }) {
     const root = input.closest('.tf');
     root.classList.add('dd', 'dd-combo');
     input.removeAttribute('list');
@@ -239,7 +239,7 @@ var UISelect = (() => {
       const q = all ? '' : input.value.trim().toLowerCase();
       const shown = q ? list.filter((it) => it.value.toLowerCase().includes(q) || (it.label || '').toLowerCase().includes(q)) : list;
       if (!all && (!list.length || !shown.length)) return ctl.close();
-      ctl.show(shown, input.value.trim(), pick, list.length ? 'Không có model nào khớp' : emptyText);
+      ctl.show(shown, input.value.trim(), pick, list.length ? noneText : emptyText);
     };
 
     input.addEventListener('input', () => { if (!picking && document.activeElement === input) open(false); });

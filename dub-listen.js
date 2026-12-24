@@ -8,18 +8,18 @@ var VLEAR = (() => {
   const EDGE = 30;       // sai số khi so mốc
 
   /**
-   * v: thẻ video; saved: các vùng đã nghe lần trước [[a, b, [[s, d, en]...]]...]
+   * v: thẻ video; saved: các vùng đã nghe lần trước [[a, b, [[s, d, en, [mốc từng từ, tính từ s]]...]]...]
    * onUnits(units): danh sách đoạn thay đổi; onFail(code, error): không nghe tiếp được
    */
   function create({ videoId, v, saved = [], onUnits, onFail }) {
     let ids = 0, busy = false, dead = false, english = false, seq = 0, fails = 0, waitUntil = 0, dryAt = 0, saveTimer = 0;
     // Mỗi vùng: đã nghe liền mạch từ a tới b; tail là lời chưa trọn câu ở cuối vùng
     const regions = [];
-    const unit = (s, d, en) => ({ id: ++ids, s, d, en, max: Math.min(700, VLDUB.charBudget(d - VLDUB.innerStops(en) * VLDUB.PAUSE)) });
+    const unit = (s, d, en, w) => ({ id: ++ids, s, d, en, w, max: Math.min(700, VLDUB.charBudget(d - VLDUB.innerStops(en) * VLDUB.PAUSE)) });
     for (const r of Array.isArray(saved) ? saved : []) {
       if (!Array.isArray(r) || !(r[1] > r[0]) || !Array.isArray(r[2])) continue;
       if (r[2].length) english = true;
-      regions.push({ a: r[0], b: r[1], tail: [], units: r[2].filter((u) => Array.isArray(u) && u[1] > 0 && typeof u[2] === 'string').map((u) => unit(u[0], u[1], u[2].slice(0, 800))) });
+      regions.push({ a: r[0], b: r[1], tail: [], units: r[2].filter((u) => Array.isArray(u) && u[1] > 0 && typeof u[2] === 'string').map((u) => unit(u[0], u[1], u[2].slice(0, 800), Array.isArray(u[3]) ? u[3].map((x) => u[0] + x) : undefined)) });
     }
 
     const total = () => (Number.isFinite(v.duration) ? v.duration * 1000 : Infinity);
@@ -38,7 +38,7 @@ var VLEAR = (() => {
       const got = VLDUB.settle(r.tail, r.b, all);
       r.tail = got.rest;
       if (!got.units.length) return;
-      r.units.push(...got.units.map((u) => unit(u.s, u.d, u.en)));
+      r.units.push(...got.units.map((u) => unit(u.s, u.d, u.en, u.w)));
       publish();
       save();
     }
@@ -52,7 +52,7 @@ var VLEAR = (() => {
       if (!saveTimer) return;
       clearTimeout(saveTimer);
       saveTimer = 0;
-      const out = regions.map((r) => [Math.round(r.a), Math.round(r.tail.length ? r.tail[0].s : r.b), r.units.map((u) => [u.s, Math.round(u.d * 100) / 100, u.en])]).filter((r) => r[1] > r[0]);
+      const out = regions.map((r) => [Math.round(r.a), Math.round(r.tail.length ? r.tail[0].s : r.b), r.units.map((u) => [u.s, Math.round(u.d * 100) / 100, u.en, ...(u.w ? [u.w.map((x) => x - u.s)] : [])])]).filter((r) => r[1] > r[0]);
       send({ type: 'dubHeardSave', videoId, regions: out }).catch(() => {});
     }
 

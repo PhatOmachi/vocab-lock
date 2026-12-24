@@ -368,6 +368,30 @@
             </div>
           </div>
 
+          <div class="ai-card">
+            <div class="head">
+              <div class="logo"><span data-icon="edit"></span></div>
+              <div><div class="h3">Phụ đề trên video</div><div class="small subtlest">Phụ đề tiếng Anh hiện khi đang thuyết minh. Từ đang được nói có gạch chân; đưa chuột vào một từ thì video dừng và hiện nghĩa, rời chuột thì chạy tiếp</div></div>
+            </div>
+            <div class="cap-demo" id="dubCapDemo"></div>
+            <div class="row2 wide">
+              <div class="field">
+                <label class="flabel" for="dubCapFont">Phông chữ</label>
+                <div class="tf"><input id="dubCapFont" placeholder="Giống YouTube (mặc định)" autocomplete="off" spellcheck="false"></div>
+                <div class="helper" id="dubCapFontHelp"></div>
+              </div>
+              <div class="field">
+                <label class="flabel" for="dubCapAlign">Vị trí</label>
+                <div class="tf"><select id="dubCapAlign"><option value="left">Bên trái</option><option value="center">Ở giữa (mặc định)</option><option value="right">Bên phải</option></select></div>
+              </div>
+            </div>
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="dubCapSize">Cỡ chữ</label>
+              <div class="tf"><select id="dubCapSize"><option value="75">Nhỏ hơn YouTube</option><option value="100">Bằng YouTube (mặc định)</option><option value="125">Lớn hơn một chút</option><option value="150">Lớn</option><option value="200">Rất lớn</option></select></div>
+              <div class="helper">So với cỡ phụ đề bạn đang đặt trong YouTube. Đổi ở đây thì video đang mở đổi theo ngay.</div>
+            </div>
+          </div>
+
           <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh, lời thoại và tên video được gửi tới AI dịch ở trên, bản dịch được gửi tới Microsoft để tạo giọng. Video không có phụ đề thì cần thêm key Deepgram (nhập ở <a href="#ai">AI &amp; giọng nói</a>): Vocab Lock hỏi trước, bạn đồng ý mới gửi tiếng của video tới Deepgram để nghe, khoảng 0,3 USD cho mỗi giờ video. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
         </div>
       </section>
@@ -467,6 +491,7 @@
 
   <script src="common.js"></script>
   <script src="ui-select.js"></script>
+  <script src="dub-caption.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

@@ -330,6 +330,10 @@ async function tryMode(mode) {
   else flag('error', 'Chưa dùng được kiểu này', 'Kiểm tra lại yêu cầu ghi bên cạnh (key, quyền micro, số lượng từ, câu ví dụ).');
 }
 
+// Xem trước phụ đề thuyết minh: đúng phần vẽ dùng trên YouTube
+const capDemo = VLCAP.create({ player: $('#dubCapDemo'), height: 380 });
+capDemo.show({ i: 1, line: { words: 'Your captions will look like this.'.split(' ').map((t) => ({ t })) } });
+
 function fillSettingsForm() {
   const s = settings;
   $('#sEnabled').checked = !!s.enabled;
@@ -345,7 +349,8 @@ function fillSettingsForm() {
   $('#sNoThink').checked = s.aiNoThink !== false;
   $('#sVoice').checked = !!s.voiceAnswer;
   $('#dgVoice').value = s.deepgramVoice || 'aura-2-thalia-en';
-  for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate']) $('#' + id).value = String(s[id]);
+  for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).value = String(s[id]);
+  capDemo.style(s);
   $('#tStyle').value = s.translateStyle || 'natural';
   $('#tTrigger').value = s.translateTrigger || 'altdblclick';
   // Ô đang gõ thì không ghi đè để con trỏ khỏi nhảy
@@ -387,6 +392,9 @@ async function saveSettings(patch = {}) {
     dubVoice: $('#dubVoice').value || base.dubVoice,
     dubOrigVolume: $('#dubOrigVolume').value || base.dubOrigVolume,
     dubMaxRate: $('#dubMaxRate').value || base.dubMaxRate,
+    dubCapFont: $('#dubCapFont').value,
+    dubCapSize: $('#dubCapSize').value || base.dubCapSize,
+    dubCapAlign: $('#dubCapAlign').value || base.dubCapAlign,
     translateStyle: $('#tStyle').value || 'natural',
     translateTrigger: $('#tTrigger').value || 'altdblclick',
     translateInstructions: VL.cleanText($('#tInstr').value, 1000),
@@ -471,7 +479,7 @@ for (const [id, tr] of Object.entries(TRANSLATE_TRIGGERS)) {
 }
 
 // Dropdown kiểu Atlassian thay cho select / datalist mặc định của trình duyệt
-for (const id of ['lPreset', 'lFormat', 'dubPreset', 'dubFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate']) UISelect.enhance($('#' + id));
+for (const id of ['lPreset', 'lFormat', 'dubPreset', 'dubFormat', 'sAccent', 'dModel', 'tStyle', 'tTrigger', 'dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapSize', 'dubCapAlign']) UISelect.enhance($('#' + id));
 
 const baseOf = (u) => String(u || '').trim().replace(/\/+$/, '');
 const isLocalUrl = (u) => {
@@ -780,7 +788,25 @@ for (const id of ['tInstr', 'tTemplate']) $('#' + id).addEventListener('input', 
 for (const id of ['tStyle', 'tTrigger', 'tQuick', 'tQuickAi', 'tApplyFill']) $('#' + id).addEventListener('change', () => saveSettings());
 
 /* ---------- Thuyết minh YouTube ---------- */
-for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate']) $('#' + id).addEventListener('change', () => saveSettings());
+for (const id of ['dubVoice', 'dubOrigVolume', 'dubMaxRate', 'dubCapFont', 'dubCapSize', 'dubCapAlign']) $('#' + id).addEventListener('change', () => saveSettings());
+
+// Phông chữ: danh sách lấy từ máy người dùng, gõ tên khác cũng được
+let fonts = [];
+UISelect.combobox($('#dubCapFont'), { getItems: () => [{ value: '', label: 'Giống YouTube (mặc định)' }, ...fonts], noneText: 'Máy bạn không có phông nào khớp' });
+function fontHelp() {
+  const name = $('#dubCapFont').value.trim().toLowerCase();
+  const known = !name || !fonts.length || fonts.some((f) => f.value.toLowerCase() === name || f.label.toLowerCase() === name);
+  $('#dubCapFontHelp').textContent = known ? 'Chọn trong các phông có trên máy bạn, hoặc gõ tên để tìm.' : 'Máy bạn chưa cài phông này nên phụ đề vẫn dùng phông mặc định.';
+}
+$('#dubCapFont').addEventListener('input', fontHelp);
+$('#dubCapFont').addEventListener('change', fontHelp);
+try {
+  chrome.fontSettings.getFontList((list) => {
+    fonts = (list || []).map((f) => ({ value: f.fontId, label: f.displayName || f.fontId })).sort((a, b) => a.label.localeCompare(b.label));
+    fontHelp();
+  });
+} catch (e) { fontHelp(); }
+
 VL.viVoice('edge-female').then((v) => {
   setStatus('#dubStatus', v ? 'ok' : 'none');
   $('#dubStatus').textContent = v ? 'Sẵn sàng' : 'Không có giọng Việt';

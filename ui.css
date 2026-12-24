@@ -311,6 +311,7 @@ td .exvi{font-size:12px;line-height:16px;color:var(--text-subtlest);margin-top:1
 .ai-card .head .btn{margin-left:auto}
 .ai-card .uses{display:flex;flex-direction:column;gap:12px}
 .keyrow{display:flex;gap:8px;align-items:flex-start}
+.cap-demo{position:relative;height:184px;border-radius:6px;overflow:hidden;background:linear-gradient(160deg,#3b5b74,#1d2b36 60%,#11181e)}
 .keyrow .tf{flex:1}
 .divider{height:1px;background:var(--border)}
 .drop{border:2px dashed var(--border-input);border-radius:6px;padding:20px;text-align:center;color:var(--text-subtle)}
