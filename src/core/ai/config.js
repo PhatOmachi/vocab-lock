@@ -1,4 +1,4 @@
-/* Chuẩn hoá và kiểm tra cấu hình máy chủ AI / TTS */
+/* Chuẩn hoá và kiểm tra cấu hình máy chủ AI / TTS / nghe */
 
 import { clean } from '../util/text.js';
 import { LLM_FORMATS } from './formats/index.js';
@@ -49,6 +49,18 @@ export function normTts(c) {
 }
 export const ttsReady = (c) => llmReady(c);
 export const ttsName = (c) => c.voice || c.model.split('/').pop();
+
+/** Máy chủ nghe tiếng Anh theo chuẩn /audio/transcriptions của OpenAI. Dán nguyên endpoint cũng được */
+export function normStt(c) {
+  c = c || {};
+  return {
+    baseUrl: normBase(String(c.baseUrl || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').replace(/\/audio\/transcriptions$/i, '')),
+    apiKey: clean(c.apiKey, 400),
+    model: clean(c.model, 200)
+  };
+}
+/** Máy chủ tự dựng có thể không đặt key, nên chỉ cần địa chỉ và model */
+export const sttReady = (c) => !!(c.baseUrl && c.model);
 
 /** AI dịch lời thuyết minh YouTube: AI riêng nếu đã cấu hình, không thì dùng AI chính */
 export const dubLlmOf = (s) => (llmReady(s.dubLlm) ? s.dubLlm : s.llm);

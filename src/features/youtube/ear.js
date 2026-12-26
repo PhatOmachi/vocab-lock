@@ -1,5 +1,5 @@
 /* Không dùng phụ đề của YouTube: nghe trước phần tiếng trình phát đã nạp sẵn.
-   Tiếng (hook.js) -> giải mã, cắt ở chỗ lặng -> Deepgram (lõi, 'dubListen') -> đoạn đọc. */
+   Tiếng (hook.js) -> giải mã, cắt ở chỗ lặng -> Deepgram hoặc máy chủ của người dùng (lõi, 'dubListen') -> đoạn đọc. */
 
 import { quietest, silent, SR, wav } from '../../core/dub/audio.js';
 import { innerStops, PAUSE } from '../../core/dub/speech-plan.js';
@@ -15,9 +15,10 @@ const EDGE = 30;       // sai số khi so mốc
 /**
  * fetchAudio(videoId, từ, tới): phần tiếng trình phát đã nạp (hook-client.js)
  * v: thẻ video; saved: các vùng đã nghe lần trước [[a, b, [[s, d, en, [mốc từng từ, tính từ s]]...]]...]
+ * by: ai nghe, ghi kèm phần lưu lại (lệnh 'dubHeard')
  * onUnits(units): danh sách đoạn thay đổi; onFail(code, error): không nghe tiếp được
  */
-export function createEar({ send, fetchAudio, videoId, v, saved = [], onUnits, onFail }) {
+export function createEar({ send, fetchAudio, videoId, v, by, saved = [], onUnits, onFail }) {
   let ids = 0, busy = false, dead = false, english = false, fails = 0, waitUntil = 0, dryAt = 0, saveTimer = 0;
   // Mỗi vùng: đã nghe liền mạch từ a tới b; tail là lời chưa trọn câu ở cuối vùng
   const regions = [];
@@ -59,7 +60,7 @@ export function createEar({ send, fetchAudio, videoId, v, saved = [], onUnits, o
     clearTimeout(saveTimer);
     saveTimer = 0;
     const out = regions.map((r) => [Math.round(r.a), Math.round(r.tail.length ? r.tail[0].s : r.b), r.units.map((u) => [u.s, Math.round(u.d * 100) / 100, u.en, ...(u.w ? [u.w.map((x) => x - u.s)] : [])])]).filter((r) => r[1] > r[0]);
-    send({ type: 'dubHeardSave', videoId, regions: out });
+    send({ type: 'dubHeardSave', videoId, by, regions: out });
   }
 
   async function decode(b64) {
@@ -91,7 +92,7 @@ export function createEar({ send, fetchAudio, videoId, v, saved = [], onUnits, o
     if (pcm.length >= SR * 0.3 && !silent(pcm)) {
       const r = await send({ type: 'dubListen', wav: bufToB64(wav(pcm)), detect: !english });
       if (dead) return true;
-      if (!r || !r.ok) throw Object.assign(new Error((r && r.error) || 'Deepgram lỗi.'), { code: r && r.code });
+      if (!r || !r.ok) throw Object.assign(new Error((r && r.error) || 'Không nghe được tiếng của video.'), { code: r && r.code });
       words = (Array.isArray(r.words) ? r.words : []).filter((w) => w && typeof w.t === 'string' && Number.isFinite(w.s)).map((w) => ({ t: w.t, s: Math.round(from + w.s) }));
       if (!english && words.length >= 5) {
         if (/^en/i.test(r.lang || 'en')) english = true;
@@ -121,7 +122,7 @@ export function createEar({ send, fetchAudio, videoId, v, saved = [], onUnits, o
       }
     } catch (e) {
       if (dead) return;
-      if (['auth', 'no-key', 'credit', 'not-english'].includes(e.code) || ++fails >= 3) return onFail(e.code || 'network', e.message);
+      if (['auth', 'no-key', 'credit', 'config', 'not-english'].includes(e.code) || ++fails >= 3) return onFail(e.code || 'network', e.message);
       waitUntil = Date.now() + 1500 * fails;
     } finally { busy = false; }
   }

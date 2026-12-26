@@ -53,6 +53,8 @@ export const setupCommands = ({ setup, secrets }) => ({
   listTtsModels: (m) => setup.listTtsModels(m),
   saveTts: (m) => setup.saveTts(m),
   async clearTts() { await setup.clearTts(); return { ok: true }; },
+  saveStt: (m) => setup.saveStt(m),
+  async clearStt() { await setup.clearStt(); return { ok: true }; },
   saveDeepgram: (m) => setup.saveDeepgram(m),
   saveMsTranslator: (m) => setup.saveMicrosoft(m)
 });

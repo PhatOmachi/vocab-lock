@@ -3,7 +3,7 @@ import globals from 'globals';
 
 const pick = (names) => Object.fromEntries(names.split(' ').map((n) => [n, 'readonly']));
 // Thứ có sẵn ở mọi nơi chạy JavaScript: trình duyệt, Node, Deno, React Native (kèm polyfill)
-const anywhere = pick('console URL AbortController AbortSignal TextDecoder TextEncoder crypto atob btoa setTimeout clearTimeout setInterval clearInterval');
+const anywhere = pick('console URL AbortController AbortSignal TextDecoder TextEncoder crypto atob btoa setTimeout clearTimeout setInterval clearInterval FormData Blob');
 
 /** Cấm import từ các lớp này */
 const noImport = (...layers) => ['error', { patterns: layers.map((l) => ({ group: [`**/${l}/**`], message: `Lớp này không được dùng ${l}/` })) }];

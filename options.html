@@ -344,15 +344,42 @@
           <div class="ai-card">
             <div class="head">
               <div class="logo"><span data-icon="wave"></span></div>
-              <div><div class="h3">Nguồn lời thoại</div><div class="small subtlest">Lấy từ phụ đề của YouTube, hoặc cho Deepgram nghe tiếng video khi không có phụ đề hay phụ đề sai nhiều</div></div>
+              <div><div class="h3">Nguồn lời thoại</div><div class="small subtlest">Lấy từ phụ đề của YouTube, hoặc nghe tiếng video khi không có phụ đề hay phụ đề sai nhiều</div></div>
               <span class="lz" id="dubDgStatus">Chưa cấu hình</span>
             </div>
             <div class="field" style="max-width:360px">
               <label class="flabel" for="dubSource">Lấy lời thoại từ</label>
-              <div class="tf"><select id="dubSource"><option value="youtube">Phụ đề của YouTube (mặc định)</option><option value="auto" data-desc="Giữ phụ đề của kênh, thay phụ đề YouTube tự tạo bằng Deepgram">Tự chọn</option><option value="deepgram" data-desc="Không dùng phụ đề của YouTube">Luôn dùng Deepgram</option></select></div>
+              <div class="tf"><select id="dubSource"><option value="youtube">Phụ đề của YouTube (mặc định)</option><option value="auto" data-desc="Giữ phụ đề của kênh, nghe tiếng video thay cho phụ đề YouTube tự tạo">Tự chọn</option><option value="listen" data-desc="Không dùng phụ đề của YouTube">Luôn nghe tiếng video</option></select></div>
               <div class="helper" id="dubSourceHelp"></div>
             </div>
-            <div class="field">
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="dubEar">Nghe bằng</label>
+              <div class="tf"><select id="dubEar"><option value="deepgram" data-desc="Khoảng 0,3 USD mỗi giờ video">Deepgram</option><option value="server" data-desc="Parakeet, Whisper… tự chạy, không tốn tiền theo giờ">Máy chủ của bạn</option></select></div>
+              <div class="helper">Cấu hình cả hai thì bảng VI trên video có cả hai để chọn</div>
+            </div>
+            <div class="tts-box" id="sttBox" hidden>
+              <div class="field">
+                <label class="flabel" for="sttBase">Base URL</label>
+                <div class="tf"><input type="url" id="sttBase" placeholder="https://stt.example.com/v1" autocomplete="off" spellcheck="false"></div>
+                <div class="helper">Máy chủ có <b>/audio/transcriptions</b> theo kiểu OpenAI. Dán nguyên endpoint cũng được.</div>
+              </div>
+              <div class="field">
+                <label class="flabel" for="sttKey">API key</label>
+                <div class="tf"><input type="password" id="sttKey" autocomplete="off" spellcheck="false"><button class="ibtn" type="button" data-reveal="sttKey" title="Hiện / ẩn key"><span data-icon="eye"></span></button></div>
+              </div>
+              <div class="field">
+                <label class="flabel" for="sttModel">Model</label>
+                <div class="tf"><input id="sttModel" placeholder="parakeet-tdt-0.6b-v3" autocomplete="off" spellcheck="false"></div>
+                <div class="helper">Đúng tên máy chủ đang dùng, vd <b>parakeet-tdt-0.6b-v3</b> hay <b>whisper-1</b>.</div>
+              </div>
+              <div class="imsg" id="sttMsg"></div>
+              <div class="keyrow">
+                <button class="btn primary" id="sttSave" type="button">Lưu &amp; nghe thử</button>
+                <button class="btn subtle" id="sttClear" type="button" hidden>Xóa cấu hình</button>
+              </div>
+              <div class="helper">Máy chủ lỗi mà video có phụ đề thì dùng phụ đề của YouTube, không tự chuyển sang Deepgram.</div>
+            </div>
+            <div class="field" id="dubDgBox">
               <label class="flabel" for="dubDgKey">Deepgram API key</label>
               <div class="keyrow">
                 <div class="tf"><input type="password" id="dubDgKey" placeholder="Deepgram API key" autocomplete="off" spellcheck="false"><button class="ibtn" type="button" data-reveal="dubDgKey" title="Hiện / ẩn key"><span data-icon="eye"></span></button></div>
@@ -454,7 +481,7 @@
             </div>
           </div>
 
-          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh hoặc phụ đề tiếng Việt, lời thoại và tên video được gửi tới AI dịch ở trên. Riêng thuyết minh thì bản dịch còn được gửi tới Microsoft (hoặc máy chủ TTS của bạn) để tạo giọng. Tiếng của video chỉ được gửi tới Deepgram khi bạn chọn nguồn lời thoại là “Tự chọn” hay “Luôn dùng Deepgram”, hoặc bấm “Nghe video” lúc được hỏi. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
+          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh hoặc phụ đề tiếng Việt, lời thoại và tên video được gửi tới AI dịch ở trên. Riêng thuyết minh thì bản dịch còn được gửi tới Microsoft (hoặc máy chủ TTS của bạn) để tạo giọng. Tiếng của video chỉ được gửi đi khi phải nghe thay cho phụ đề, và chỉ tới bên bạn chọn ở “Nghe bằng”: Deepgram hoặc máy chủ của bạn. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
         </div>
       </section>
 

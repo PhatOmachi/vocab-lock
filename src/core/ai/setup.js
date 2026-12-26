@@ -2,7 +2,7 @@
 
 import { AppError } from '../net/http.js';
 import { clean } from '../util/text.js';
-import { llmName, llmReady, needsKey, normLlm, normTts, ttsName, ttsReady } from './config.js';
+import { llmName, llmReady, needsKey, normLlm, normStt, normTts, sttReady, ttsName, ttsReady } from './config.js';
 
 const BAD_URL = 'Base URL không hợp lệ (phải bắt đầu bằng http:// hoặc https://).';
 const maskKey = (k) => (k ? `${k.slice(0, 4)}••••${k.slice(-4)}` : '');
@@ -18,7 +18,7 @@ function reuseKey(c, saved) {
   return c;
 }
 
-export function createSetup({ secrets, ai, tts, deepgram, microsoft, quick }) {
+export function createSetup({ secrets, ai, tts, stt, deepgram, microsoft, quick }) {
   const slotOf = (slot, c) => (slot === 'dub' ? { dubLlm: c } : { llm: c });
 
   async function llmFromForm(m) {
@@ -31,6 +31,13 @@ export function createSetup({ secrets, ai, tts, deepgram, microsoft, quick }) {
     const s = await secrets.get();
     const c = reuseKey(normTts({ baseUrl: m.baseUrl, apiKey: m.key, model: m.model, voice: m.voice }), [s.tts, s.dubLlm, s.llm]);
     requireServer(c);
+    return c;
+  }
+
+  async function sttFromForm(m) {
+    const s = await secrets.get();
+    const c = reuseKey(normStt({ baseUrl: m.baseUrl, apiKey: m.key, model: m.model }), [s.stt, s.tts, s.dubLlm, s.llm]);
+    if (!c.baseUrl) throw new AppError('config', BAD_URL);
     return c;
   }
 
@@ -50,6 +57,7 @@ export function createSetup({ secrets, ai, tts, deepgram, microsoft, quick }) {
         llm: pub(s.llm),
         dub: pub(s.dubLlm),
         tts: { baseUrl: s.tts.baseUrl, model: s.tts.model, voice: s.tts.voice, hasKey: !!s.tts.apiKey, masked: maskKey(s.tts.apiKey), ready: ttsReady(s.tts), name: ttsName(s.tts) },
+        stt: { baseUrl: s.stt.baseUrl, model: s.stt.model, hasKey: !!s.stt.apiKey, masked: maskKey(s.stt.apiKey), ready: sttReady(s.stt), name: llmName(s.stt) },
         deepgram: { set: !!s.deepgramKey, masked: maskKey(s.deepgramKey), model: s.deepgramModel },
         ms: { set: !!s.msKey, masked: maskKey(s.msKey), region: s.msRegion || '' }
       };
@@ -102,6 +110,19 @@ export function createSetup({ secrets, ai, tts, deepgram, microsoft, quick }) {
     },
 
     listTtsModels: async (m) => ({ ok: true, models: await tts.listModels(await ttsFromForm(m)) }),
+
+    /** Lưu máy chủ nghe sau khi nó nghe được câu mẫu m.wav (tiếng Anh, base64) */
+    async saveStt(m) {
+      const c = await sttFromForm(m);
+      if (!c.model) return { ok: false, code: 'need-model', error: 'Gõ tên model rồi bấm lưu lại.' };
+      const t0 = Date.now();
+      const { words, exact } = await stt.hear(c, m.wav);
+      if (words.length < 4) throw new AppError('config', `${llmName(c)} có trả lời nhưng không nghe ra câu mẫu, thử model khác.`);
+      await store({ stt: c });
+      return { ok: true, ms: Date.now() - t0, name: llmName(c), exact, text: words.map((w) => w.t).join(' ') };
+    },
+
+    clearStt: () => store({ stt: null }),
 
     /** key không gửi lên = giữ key cũ; key rỗng = xoá */
     async saveDeepgram(m) {

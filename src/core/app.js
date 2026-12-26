@@ -13,8 +13,10 @@ import { createHttp } from './net/http.js';
 import { createQuiz } from './quiz/quiz.js';
 import { createSettingsStore } from './settings/settings-store.js';
 import { createDeepgram } from './speech/deepgram.js';
+import { createListener } from './speech/listener.js';
 import { createPronunciation } from './speech/pronunciation.js';
 import { createSpeaker } from './speech/speaker.js';
+import { createSttServer } from './speech/stt-server.js';
 import { createTtsServer } from './speech/tts-server.js';
 import { createLearner } from './translate/learner.js';
 import { createGoogle } from './translate/machine/google.js';
@@ -62,17 +64,19 @@ export function createApp({ storage, session, fetch, player, voice, recorder, au
 
   const deepgram = createDeepgram({ http, secrets });
   const tts = createTtsServer({ http, secrets, audioStore });
+  const stt = createSttServer({ http, secrets });
+  const listener = createListener({ settings, secrets, deepgram, stt });
   const speaker = createSpeaker({ settings, pronunciation, deepgram, player, voice });
 
   const dubStore = createDubStore(storage);
   const translateDub = createDubTranslator({ ai, settings, secrets, store: dubStore });
 
   const quiz = createQuiz({ storage, settings, secrets, words, learner });
-  const setup = createSetup({ secrets, ai, tts, deepgram, microsoft, quick });
+  const setup = createSetup({ secrets, ai, tts, stt, deepgram, microsoft, quick });
 
   const app = {
     settings, secrets, words, pronunciation, ai, learner, translateSelection, page, readImage, quick,
-    deepgram, tts, speaker, recorder, dubStore, translateDub, quiz, setup,
+    deepgram, tts, listener, speaker, recorder, dubStore, translateDub, quiz, setup,
 
     /** Chuẩn bị dữ liệu lần đầu cài hoặc sau khi cập nhật */
     async install() {

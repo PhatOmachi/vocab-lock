@@ -1,4 +1,4 @@
-/* Bản dịch và lời đã nghe của từng video, để xem lại không phải gọi AI / Deepgram lần nữa */
+/* Bản dịch và lời đã nghe của từng video, để xem lại không phải gọi AI / nghe lần nữa */
 
 import { createQueue } from '../util/queue.js';
 
@@ -43,15 +43,16 @@ export function createDubStore(storage) {
     open,
     save: (videoId, e) => write(videoId, `dub:${videoId}`, () => { e.at = Date.now(); return e; }),
 
-    /** Lời đã nghe: [[từ ms, tới ms, [[s, d, en]...]]...] */
-    async heard(videoId) {
+    /** Lời đã nghe: [[từ ms, tới ms, [[s, d, en]...]]...]. by: ai nghe (listener.id()); lời của bên khác nghe thì coi như chưa có */
+    async heard(videoId, by) {
       const k = `dubw:${videoId}`;
-      const r = isVideoId(videoId) ? (await storage.get(k))[k] : null;
-      return Array.isArray(r) ? r : [];
+      let r = isVideoId(videoId) ? (await storage.get(k))[k] : null;
+      if (Array.isArray(r)) r = { by: 'deepgram', regions: r }; // bản lưu tới v2.21
+      return r && r.by === by && Array.isArray(r.regions) ? r.regions : [];
     },
-    async saveHeard(videoId, regions) {
+    async saveHeard(videoId, regions, by = 'deepgram') {
       if (!isVideoId(videoId) || !Array.isArray(regions) || !regions.length) return false;
-      await write(videoId, `dubw:${videoId}`, () => regions.slice(0, 200));
+      await write(videoId, `dubw:${videoId}`, () => ({ by: String(by), regions: regions.slice(0, 200) }));
       return true;
     }
   };

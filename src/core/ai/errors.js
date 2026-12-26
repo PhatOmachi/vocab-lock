@@ -14,7 +14,7 @@ export function httpErr(c, status, body) {
   let detail = '';
   try {
     const j = JSON.parse(body);
-    detail = (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message || '';
+    detail = (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message || (typeof j.detail === 'string' ? j.detail : '') || ''; // detail: máy chủ viết bằng FastAPI
   } catch (e) { /* bỏ qua */ }
   return new AppError('http', `${who} lỗi ${status}${detail ? `: ${String(detail).slice(0, 160)}` : ''}.`);
 }

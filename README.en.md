@@ -33,7 +33,7 @@
 | Saving words, quizzes, pronunciation, **Alt + W**, import and export | Nothing, free |
 | AI translation, page and image translation, Vietnamese captions | An API key for Gemini, OpenAI, Claude, OpenRouter, Groq, DeepSeek or any OpenAI-compatible server, or a local Ollama / LM Studio |
 | Vietnamese voice-over | The above, plus Microsoft Edge (built-in Vietnamese voices) or your own TTS server |
-| Speaking practice, videos without captions | A Deepgram key |
+| Speaking practice, videos without captions | A Deepgram key (videos can use your own speech-to-text server instead) |
 
 ## Install
 
@@ -47,6 +47,6 @@ To add an AI key, open the extension popup, click **Quản lý** (Manage), then 
 
 ## Privacy
 
-There is no Vocab Lock server and no tracking. Your word list and keys stay on your machine. Text, images or audio are sent only when you use a feature that needs them, and only to the service behind it: your AI provider, Google or Microsoft for quick translation, dictionaryapi.dev for pronunciation, Microsoft or your own server for the voice-over, and Deepgram for speech recognition.
+There is no Vocab Lock server and no tracking. Your word list and keys stay on your machine. Text, images or audio are sent only when you use a feature that needs them, and only to the service behind it: your AI provider, Google or Microsoft for quick translation, dictionaryapi.dev for pronunciation, Microsoft or your own server for the voice-over, and Deepgram (or your own server, for videos) for speech recognition.
 
 <sub>Screenshots are from version 2.19 with sample words and sample AI results. Video still: “An Ocean in Motion”, NASA Goddard.</sub>

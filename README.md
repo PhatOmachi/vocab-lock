@@ -33,7 +33,7 @@ Extension chạy trên **Microsoft Edge** và **Chrome**, dùng được ngay, m
 | Phụ đề tiếng Việt cho YouTube | | ✓ | |
 | Giọng Việt thuyết minh YouTube | | ✓ | Microsoft Edge, hoặc máy chủ TTS riêng |
 | Luyện phát âm, trả lời bằng giọng nói | | | Key Deepgram và micro |
-| Thuyết minh video YouTube không có phụ đề, hoặc phụ đề sai nhiều | | ✓ | Key Deepgram |
+| Thuyết minh video YouTube không có phụ đề, hoặc phụ đề sai nhiều | | ✓ | Key Deepgram, hoặc máy chủ nghe của bạn |
 
 Cách lấy key và nhập key: [Cấu hình AI](docs/cau-hinh-ai.md).
 
@@ -126,6 +126,7 @@ Xem và đổi phím ở **Quản lý → Phím tắt**. Phím nào ghi **Chưa 
 | [Cấu hình AI](docs/cau-hinh-ai.md) | Chọn nhà cung cấp, Ollama, Microsoft Translator, Deepgram |
 | [Dịch từ, câu, ảnh và trang web](docs/dich.md) | Alt + W, Alt + Q, Alt + A, dịch trang, soi câu, phong cách và mẫu dịch |
 | [Thuyết minh và phụ đề YouTube](docs/youtube.md) | Nút VI, tra từ trên phụ đề, giọng đọc, máy chủ TTS riêng |
+| [Máy chủ nghe tiếng Anh của bạn](docs/may-chu-nghe.md) | Chạy Parakeet trên VPS thay cho Deepgram |
 | [Nhập, xuất và chuyển máy](docs/du-lieu.md) | Dán từ Excel, file CSV, sao lưu JSON |
 | [Dành cho người sửa code](docs/phat-trien.md) | Cấu trúc code, cách đóng gói và chạy test, mang sang nền tảng khác |
 
@@ -139,7 +140,7 @@ Vocab Lock không có máy chủ riêng và không thu thập gì. Danh sách t�
 | Nhấn Alt + W | Chữ đang bôi đen | Microsoft Translator (nếu có key) hoặc Google Dịch; AI của bạn nếu đã bật |
 | Dùng tính năng AI | Chữ cần dịch và câu xung quanh, ảnh vùng bạn khoanh, nội dung chính của trang | Nhà cung cấp AI bạn đã cấu hình |
 | Bật thuyết minh, phụ đề Việt | Lời thoại, tên video, tên kênh | AI của bạn; bản dịch gửi tới Microsoft hoặc máy chủ TTS của bạn để tạo giọng |
-| Luyện nói, nghe video YouTube | Tiếng từ micro; tiếng của video khi bạn chọn cho Deepgram nghe | Deepgram |
+| Luyện nói, nghe video YouTube | Tiếng từ micro; tiếng của video khi phải nghe thay phụ đề | Deepgram; tiếng của video thì tới máy chủ của bạn nếu đã chọn |
 
 API key không nằm trong file sao lưu.
 

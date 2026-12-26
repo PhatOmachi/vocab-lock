@@ -39,7 +39,7 @@ Sửa xong, bấm **Tải lại** ở trang tiện ích rồi tải lại tab đ
 | `words/`, `quiz/`, `settings/` | Kho từ, chấm đáp án, đọc bảng / CSV, sao lưu; chọn từ và kiểu câu hỏi; cài đặt mặc định |
 | `ai/` | Gọi mô hình AI. Mỗi định dạng API một file trong `formats/`, danh sách nhà cung cấp ở `presets.js` |
 | `translate/` | Dịch nhanh, dịch đầy đủ, dịch trang, dịch ảnh. Mỗi máy dịch một file trong `machine/` |
-| `speech/` | Phiên âm, cách đọc kiểu Việt, Deepgram, máy chủ TTS |
+| `speech/` | Phiên âm, cách đọc kiểu Việt, Deepgram, máy chủ TTS và máy chủ nghe (`stt-words.js` đọc kết quả của từng loại máy chủ) |
 | `page/`, `dub/` | Tách câu và luật cho từng trang web; đọc phụ đề, chia đoạn, tính tốc độ đọc, tách tiếng WebM / MP4 |
 
 ### Trong `src/features`

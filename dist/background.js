@@ -9,7 +9,7 @@
   };
   var fail = (e) => ({ ok: false, error: e && e.message || String(e), code: e && e.code || "error" });
   function createHttp(fetch2) {
-    return async function request(url, opts = {}, ms = 15e3) {
+    return async function request(url, opts = {}, ms2 = 15e3) {
       const ext = opts.signal;
       const ctl = new AbortController();
       let timedOut = false;
@@ -21,7 +21,7 @@
       const t = setTimeout(() => {
         timedOut = true;
         ctl.abort();
-      }, ms);
+      }, ms2);
       try {
         return await fetch2(url, { ...opts, signal: ctl.signal });
       } catch (e) {
@@ -281,6 +281,15 @@ ${prompt}` }] }] };
   }
   var ttsReady = (c) => llmReady(c);
   var ttsName = (c) => c.voice || c.model.split("/").pop();
+  function normStt(c) {
+    c = c || {};
+    return {
+      baseUrl: normBase(String(c.baseUrl || "").trim().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/\/audio\/transcriptions$/i, "")),
+      apiKey: clean(c.apiKey, 400),
+      model: clean(c.model, 200)
+    };
+  }
+  var sttReady = (c) => !!(c.baseUrl && c.model);
   var dubLlmOf = (s) => llmReady(s.dubLlm) ? s.dubLlm : s.llm;
   function llmName(cfg) {
     if (!cfg || !cfg.baseUrl) return "AI";
@@ -416,7 +425,7 @@ ${prompt}` }] }] };
     let detail = "";
     try {
       const j = JSON.parse(body);
-      detail = j.error && (j.error.message || (typeof j.error === "string" ? j.error : "")) || j.message || "";
+      detail = j.error && (j.error.message || (typeof j.error === "string" ? j.error : "")) || j.message || (typeof j.detail === "string" ? j.detail : "") || "";
     } catch (e) {
     }
     return new AppError("http", `${who} lỗi ${status}${detail ? `: ${String(detail).slice(0, 160)}` : ""}.`);
@@ -470,10 +479,10 @@ ${prompt}` }] }] };
   } }) {
     const limits = createLimits(session);
     const stats = [];
-    async function call(c, path, opts, ms) {
+    async function call(c, path, opts, ms2) {
       let res;
       try {
-        res = await http(c.baseUrl + path, { ...opts, headers: { ...headersFor(c), ...opts.headers || {} } }, ms);
+        res = await http(c.baseUrl + path, { ...opts, headers: { ...headersFor(c), ...opts.headers || {} } }, ms2);
       } catch (e) {
         if (e && e.code === "aborted") throw e;
         throw e && e.code === "network" || e.name === "AbortError" ? tooSlow(c) : unreachable(c);
@@ -603,6 +612,7 @@ ${prompt}` }] }] };
       s.llm = normLlm(s.llm);
       s.dubLlm = normLlm(s.dubLlm);
       s.tts = normTts(s.tts);
+      s.stt = normStt(s.stt);
       return s;
     }
     const save = (patch) => serial(async () => {
@@ -628,7 +638,8 @@ ${prompt}` }] }] };
         dubOwn: llmReady(s.dubLlm),
         tts,
         ttsName: tts ? ttsName(s.tts) : "",
-        ttsRev: tts ? s.tts.rev : 0
+        ttsRev: tts ? s.tts.rev : 0,
+        stt: sttReady(s.stt)
       };
       delete caps.gemini;
       await storage2.set({ aiCaps: caps });
@@ -648,7 +659,7 @@ ${prompt}` }] }] };
     for (const old of saved) if (!c.apiKey && old.baseUrl === c.baseUrl) c.apiKey = old.apiKey;
     return c;
   }
-  function createSetup({ secrets, ai, tts, deepgram, microsoft, quick }) {
+  function createSetup({ secrets, ai, tts, stt, deepgram, microsoft, quick }) {
     const slotOf = (slot, c) => slot === "dub" ? { dubLlm: c } : { llm: c };
     async function llmFromForm(m) {
       const s = await secrets.get();
@@ -659,6 +670,12 @@ ${prompt}` }] }] };
       const s = await secrets.get();
       const c = reuseKey(normTts({ baseUrl: m.baseUrl, apiKey: m.key, model: m.model, voice: m.voice }), [s.tts, s.dubLlm, s.llm]);
       requireServer(c);
+      return c;
+    }
+    async function sttFromForm(m) {
+      const s = await secrets.get();
+      const c = reuseKey(normStt({ baseUrl: m.baseUrl, apiKey: m.key, model: m.model }), [s.stt, s.tts, s.dubLlm, s.llm]);
+      if (!c.baseUrl) throw new AppError("config", BAD_URL);
       return c;
     }
     const store = async (patch) => {
@@ -685,6 +702,7 @@ ${prompt}` }] }] };
           llm: pub(s.llm),
           dub: pub(s.dubLlm),
           tts: { baseUrl: s.tts.baseUrl, model: s.tts.model, voice: s.tts.voice, hasKey: !!s.tts.apiKey, masked: maskKey(s.tts.apiKey), ready: ttsReady(s.tts), name: ttsName(s.tts) },
+          stt: { baseUrl: s.stt.baseUrl, model: s.stt.model, hasKey: !!s.stt.apiKey, masked: maskKey(s.stt.apiKey), ready: sttReady(s.stt), name: llmName(s.stt) },
           deepgram: { set: !!s.deepgramKey, masked: maskKey(s.deepgramKey), model: s.deepgramModel },
           ms: { set: !!s.msKey, masked: maskKey(s.msKey), region: s.msRegion || "" }
         };
@@ -709,9 +727,9 @@ ${prompt}` }] }] };
         ai.forgetLimits();
         const t0 = Date.now();
         await ai.test(c);
-        const ms = Date.now() - t0;
+        const ms2 = Date.now() - t0;
         await store(slotOf(m.slot, c));
-        return { ok: true, model: c.model, name: llmName(c), models, ms };
+        return { ok: true, model: c.model, name: llmName(c), models, ms: ms2 };
       },
       async clearLlm(slot) {
         ai.forgetLimits();
@@ -731,6 +749,17 @@ ${prompt}` }] }] };
         await tts.forget();
       },
       listTtsModels: async (m) => ({ ok: true, models: await tts.listModels(await ttsFromForm(m)) }),
+      /** Lưu máy chủ nghe sau khi nó nghe được câu mẫu m.wav (tiếng Anh, base64) */
+      async saveStt(m) {
+        const c = await sttFromForm(m);
+        if (!c.model) return { ok: false, code: "need-model", error: "Gõ tên model rồi bấm lưu lại." };
+        const t0 = Date.now();
+        const { words, exact } = await stt.hear(c, m.wav);
+        if (words.length < 4) throw new AppError("config", `${llmName(c)} có trả lời nhưng không nghe ra câu mẫu, thử model khác.`);
+        await store({ stt: c });
+        return { ok: true, ms: Date.now() - t0, name: llmName(c), exact, text: words.map((w) => w.t).join(" ") };
+      },
+      clearStt: () => store({ stt: null }),
       /** key không gửi lên = giữ key cũ; key rỗng = xoá */
       async saveDeepgram(m) {
         const s = await secrets.get();
@@ -816,16 +845,25 @@ ${prompt}` }] }] };
       await setup.clearTts();
       return { ok: true };
     },
+    saveStt: (m) => setup.saveStt(m),
+    async clearStt() {
+      await setup.clearStt();
+      return { ok: true };
+    },
     saveDeepgram: (m) => setup.saveDeepgram(m),
     saveMsTranslator: (m) => setup.saveMicrosoft(m)
   });
 
   // src/core/commands/dub.js
-  var dubCommands = ({ translateDub, dubStore, deepgram, tts }) => ({
+  var dubCommands = ({ translateDub, dubStore, listener, tts }) => ({
     aiDubBatch: (m, { signal, onPart } = {}) => translateDub(m, { signal, onRow: onPart && ((t) => onPart({ t })) }),
-    dubListen: (m) => deepgram.listen(m),
-    dubHeard: async (m) => ({ ok: true, regions: await dubStore.heard(m.videoId) }),
-    dubHeardSave: async (m) => ({ ok: await dubStore.saveHeard(m.videoId, m.regions) }),
+    dubListen: (m) => listener.listen(m),
+    /** by: ai nghe; giao diện gửi lại nguyên giá trị này khi lưu, vì cài đặt có thể đã đổi giữa chừng */
+    async dubHeard(m) {
+      const by = await listener.id();
+      return { ok: true, by, regions: await dubStore.heard(m.videoId, by) };
+    },
+    dubHeardSave: async (m) => ({ ok: await dubStore.saveHeard(m.videoId, m.regions, m.by) }),
     dubTts: (m) => tts.line(m.text, m.fresh)
   });
 
@@ -1378,15 +1416,16 @@ ${prompt}` }] }] };
         e.at = Date.now();
         return e;
       }),
-      /** Lời đã nghe: [[từ ms, tới ms, [[s, d, en]...]]...] */
-      async heard(videoId) {
+      /** Lời đã nghe: [[từ ms, tới ms, [[s, d, en]...]]...]. by: ai nghe (listener.id()); lời của bên khác nghe thì coi như chưa có */
+      async heard(videoId, by) {
         const k = `dubw:${videoId}`;
-        const r = isVideoId(videoId) ? (await storage2.get(k))[k] : null;
-        return Array.isArray(r) ? r : [];
+        let r = isVideoId(videoId) ? (await storage2.get(k))[k] : null;
+        if (Array.isArray(r)) r = { by: "deepgram", regions: r };
+        return r && r.by === by && Array.isArray(r.regions) ? r.regions : [];
       },
-      async saveHeard(videoId, regions) {
+      async saveHeard(videoId, regions, by = "deepgram") {
         if (!isVideoId(videoId) || !Array.isArray(regions) || !regions.length) return false;
-        await write(videoId, `dubw:${videoId}`, () => regions.slice(0, 200));
+        await write(videoId, `dubw:${videoId}`, () => ({ by: String(by), regions: regions.slice(0, 200) }));
         return true;
       }
     };
@@ -1822,7 +1861,9 @@ Lines: ${JSON.stringify(lines.map(({ id, max, en }) => ({ id, max, en })))}`;
     pageTrMaxBlocks: 300,
     // Dịch trang: trần số khối dịch mỗi lần bật
     dubSource: "youtube",
-    // Lời thoại lấy từ: 'youtube' = phụ đề của YouTube; 'auto' = phụ đề của kênh, còn lại Deepgram nghe; 'deepgram' = luôn nghe
+    // Lời thoại lấy từ: 'youtube' = phụ đề của YouTube; 'auto' = phụ đề của kênh, còn lại thì nghe; 'listen' = luôn nghe
+    dubEar: "deepgram",
+    // Ai nghe tiếng video: 'deepgram', hoặc 'server' = máy chủ nghe của người dùng
     dubVoice: "edge-female",
     // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh, 'tts' = máy chủ TTS của người dùng
     dubEdgeVoice: "edge-female",
@@ -1898,7 +1939,9 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = "natural";
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = "altdblclick";
     if (out.quickSource !== "ai") out.quickSource = "mt";
-    if (out.dubSource !== "auto" && out.dubSource !== "deepgram") out.dubSource = "youtube";
+    if (out.dubSource === "deepgram") out.dubSource = "listen";
+    if (out.dubSource !== "auto" && out.dubSource !== "listen") out.dubSource = "youtube";
+    if (out.dubEar !== "server") out.dubEar = "deepgram";
     if (out.dubVoice !== "edge-male" && out.dubVoice !== "tts") out.dubVoice = "edge-female";
     if (out.dubVoice !== "tts") out.dubEdgeVoice = out.dubVoice;
     else if (out.dubEdgeVoice !== "edge-male") out.dubEdgeVoice = "edge-female";
@@ -2009,6 +2052,16 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     };
   }
 
+  // src/core/speech/listener.js
+  function createListener({ settings, secrets, deepgram, stt }) {
+    const own = async () => (await settings.get()).dubEar === "server";
+    return {
+      listen: async (m) => (await own() ? stt : deepgram).listen(m),
+      /** Tên bên đang nghe, ghi kèm lời đã nghe để đổi bên khác thì nghe lại */
+      id: async () => await own() ? `server:${(await secrets.get()).stt.model}` : "deepgram"
+    };
+  }
+
   // src/core/util/cache.js
   function cacheSet(map, k, v, max) {
     map.set(k, v);
@@ -2047,6 +2100,99 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     };
   }
 
+  // src/core/speech/stt-words.js
+  var bare = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  var split = (t) => String(t || "").split(/\s+/).filter(Boolean);
+  var ms = (sec) => Math.round(Number(sec) * 1e3);
+  function align(texts, parts) {
+    const chars = parts.map((p) => bare(p.t));
+    if (chars.join("") !== texts.map(bare).join("")) return null;
+    let i = 0, used = 0;
+    return texts.map((t) => {
+      while (i < parts.length - 1 && used >= chars[i].length) {
+        used -= chars[i].length;
+        i++;
+      }
+      used += bare(t).length;
+      return { t, s: parts[i].s };
+    });
+  }
+  function spread(segments) {
+    return segments.flatMap((g) => {
+      const texts = split(g.text), from = ms(g.start), len = Math.max(0, ms(g.end) - from);
+      const total = texts.reduce((n, t) => n + t.length + 1, 0);
+      let at = 0;
+      return texts.map((t) => {
+        const s = Math.round(from + len * at / total);
+        at += t.length + 1;
+        return { t, s };
+      });
+    });
+  }
+  function readWords(j) {
+    const segments = (Array.isArray(j.segments) ? j.segments : []).filter((g) => g && Number.isFinite(ms(g.start)) && Number.isFinite(ms(g.end)));
+    const texts = split(typeof j.text === "string" && j.text.trim() ? j.text : segments.map((g) => g.text).join(" "));
+    if (!texts.length) return { words: [], exact: true };
+    const raw = Array.isArray(j.words) && j.words.length ? j.words : segments.flatMap((g) => Array.isArray(g.words) ? g.words : []);
+    const parts = raw.map((w) => ({ t: String(w && (w.word ?? w.text) || "").trim(), s: ms(w && w.start) })).filter((w) => w.t && Number.isFinite(w.s));
+    let words = parts.length ? align(texts, parts) : null;
+    if (!words && parts.length && parts.length <= texts.length * 1.15) words = parts.flatMap((p) => split(p.t).map((t) => ({ t, s: p.s })));
+    const exact = !!words;
+    if (!words) words = spread(segments);
+    if (!words.length) return null;
+    let last = 0;
+    return {
+      exact,
+      words: words.filter((w) => /[\p{L}\p{N}]/u.test(w.t) && !/^\[.*\]$/.test(w.t)).map((w) => {
+        last = Math.max(last, w.s);
+        return { t: w.t.slice(0, 80), s: last };
+      })
+    };
+  }
+
+  // src/core/speech/stt-server.js
+  var TIMEOUT = 6e4;
+  function createSttServer({ http, secrets }) {
+    async function hear(c, wav) {
+      if (typeof wav !== "string" || !wav || wav.length > 6e6) throw new AppError("http", "Khúc tiếng không hợp lệ.");
+      const body = new FormData();
+      body.append("file", new Blob([b64ToBytes(wav)], { type: "audio/wav" }), "audio.wav");
+      for (const [k, v] of [
+        ["model", c.model],
+        ["language", "en"],
+        ["response_format", "verbose_json"],
+        ["timestamp_granularities[]", "word"],
+        ["timestamp_granularities[]", "segment"]
+      ]) body.append(k, v);
+      let res;
+      try {
+        res = await http(c.baseUrl + "/audio/transcriptions", { method: "POST", headers: formatOf(c).authHeaders(c), body }, TIMEOUT);
+      } catch (e) {
+        throw e instanceof AppError ? new AppError(e.code, `${llmName(c)}: phản hồi quá lâu.`) : new AppError("network", `Không kết nối được tới ${llmName(c)}.`);
+      }
+      const text = await res.text();
+      if (!res.ok) throw httpErr(c, res.status, text);
+      let j = null;
+      try {
+        j = JSON.parse(text);
+      } catch (e) {
+      }
+      if (!j || typeof j !== "object") throw new AppError("config", `${llmName(c)} không trả về lời nghe được, kiểm tra lại Base URL.`);
+      const heard = readWords(j);
+      if (!heard) throw new AppError("config", `${llmName(c)} không trả về mốc thời gian của lời (verbose_json) nên không khớp được với hình.`);
+      return heard;
+    }
+    return {
+      hear,
+      /** Cùng dạng kết quả với deepgram.listen(). Máy chủ luôn được dặn là tiếng Anh nên không dò ngôn ngữ */
+      async listen({ wav }) {
+        const c = (await secrets.get()).stt;
+        if (!sttReady(c)) throw new AppError("config", "Chưa cấu hình máy chủ nghe.");
+        return { ok: true, words: (await hear(c, wav)).words, lang: "en", sure: 1 };
+      }
+    };
+  }
+
   // src/core/speech/tts-server.js
   async function audioKey(c, text) {
     const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([c.baseUrl, c.model, c.voice, text].join("\n")));
@@ -2054,14 +2200,14 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
   }
   function createTtsServer({ http, secrets, audioStore }) {
     const headers = (c) => formatOf(c).authHeaders(c);
-    async function say(c, text, ms = 25e3) {
+    async function say(c, text, ms2 = 25e3) {
       const input = text.replace(/\s*:\s+/g, ", ");
       const body = c.model.includes("/") ? { model: [c.model, c.voice].filter(Boolean).join("/"), input, language: "Vietnamese" } : { model: c.model, input, voice: c.voice || "alloy" };
       const res = await http(c.baseUrl + "/audio/speech", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers(c) },
         body: JSON.stringify(body)
-      }, ms);
+      }, ms2);
       const type = String(res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (!res.ok) {
         const t = await res.text().catch(() => "");
@@ -2251,10 +2397,10 @@ Rules:
     return h;
   }
   function createMicrosoft({ http, secrets }) {
-    async function msPost(path, text, key, region, ms = 6e3) {
+    async function msPost(path, text, key, region, ms2 = 6e3) {
       let res;
       try {
-        res = await http(MS_BASE + path, { method: "POST", headers: msHeaders(key, region), body: JSON.stringify([{ Text: text }]) }, ms);
+        res = await http(MS_BASE + path, { method: "POST", headers: msHeaders(key, region), body: JSON.stringify([{ Text: text }]) }, ms2);
       } catch (e) {
         if (e instanceof AppError) throw e;
         throw new AppError("network", "Không kết nối được tới Microsoft Translator.");
@@ -2732,11 +2878,13 @@ Rules:
     const quick = createQuickTranslator({ ask: ask2, settings, secrets, machines: [microsoft, createGoogle({ fetch: fetch2 })] });
     const deepgram = createDeepgram({ http, secrets });
     const tts = createTtsServer({ http, secrets, audioStore });
+    const stt = createSttServer({ http, secrets });
+    const listener = createListener({ settings, secrets, deepgram, stt });
     const speaker = createSpeaker({ settings, pronunciation, deepgram, player, voice });
     const dubStore = createDubStore(storage2);
     const translateDub = createDubTranslator({ ai, settings, secrets, store: dubStore });
     const quiz = createQuiz({ storage: storage2, settings, secrets, words, learner });
-    const setup = createSetup({ secrets, ai, tts, deepgram, microsoft, quick });
+    const setup = createSetup({ secrets, ai, tts, stt, deepgram, microsoft, quick });
     const app2 = {
       settings,
       secrets,
@@ -2750,6 +2898,7 @@ Rules:
       quick,
       deepgram,
       tts,
+      listener,
       speaker,
       recorder,
       dubStore,

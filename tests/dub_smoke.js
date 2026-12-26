@@ -28,7 +28,9 @@ const prompts = [], bodies = [], urls = [], auths = [];
 let dg = null; const dgCalls = [];
 let tts = null; const ttsCalls = []; const ttsCache = new Map(); // giả Cache API của service worker
 const cachesMock = { open: async () => ({ match: async (u) => (ttsCache.has(u) ? ttsCache.get(u).clone() : undefined), put: async (u, r) => { ttsCache.set(u, r); }, keys: async () => [...ttsCache.keys()], delete: async (u) => ttsCache.delete(u) }) };
+let stt = null; const sttCalls = [];
 const fetchMock = async (url, opts) => {
+  if (url.endsWith('/audio/transcriptions')) { const f = opts.body; sttCalls.push({ url, auth: opts.headers.Authorization, model: f.get('model'), language: f.get('language'), format: f.get('response_format'), marks: f.getAll('timestamp_granularities[]'), bytes: f.get('file').size, type: f.get('file').type }); return stt(); }
   if (/\/(audio\/speech|models\/tts)/.test(url)) { ttsCalls.push({ url, auth: (opts.headers || {}).Authorization, body: opts.body ? JSON.parse(opts.body) : null }); return tts(url); }
   if (url.includes('deepgram')) { dgCalls.push({ url, auth: opts.headers.Authorization, type: opts.headers['Content-Type'], bytes: opts.body.length }); const r = dg(url); return { ok: !r.status || r.status === 200, status: r.status || 200, json: async () => r.json, text: async () => '' }; }
   const body = JSON.parse(opts.body), prompt = body.messages.map((m) => m.content).join('\n');
@@ -59,7 +61,7 @@ const makeCtx = () => {
   onMessage = null;
   const sb = {
     atob, console: { ...console, warn: noop, log: (...a) => { if (a[0] !== '[VL ai]') console.log(...a); }, info: noop }, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, URL, TextEncoder, TextDecoder, ReadableStream, structuredClone,
-    crypto: require('crypto').webcrypto, btoa: (s) => Buffer.from(s, 'binary').toString('base64'), fetch: fetchMock, caches: cachesMock, Response,
+    crypto: require('crypto').webcrypto, btoa: (s) => Buffer.from(s, 'binary').toString('base64'), fetch: fetchMock, caches: cachesMock, Response, FormData, Blob,
     chrome: {
       alarms: { get: (n, cb) => cb(null), create: noop, onAlarm: addL },
       runtime: { onInstalled: addL, onStartup: addL, onMessage: { addListener: (f) => { onMessage = onMessage || f; } }, onConnect: { addListener: (f) => { onConnect = f; } }, getURL: (p) => p, lastError: null },
@@ -232,6 +234,32 @@ const viOf = (r) => Object.fromEntries(r.result.t.map((x) => [x.id, x.vi]));
   k = await msg({ type: 'getCaps' }); assert.notEqual(k.ttsRev, rev, 'đổi cấu hình thì trang YouTube biết để bỏ giọng cũ');
   await msg({ type: 'clearTts' }); k = await msg({ type: 'getCaps' }); assert.equal(k.tts, false); assert.equal(store.secrets.dubLlm.apiKey, 'routerkey');
   console.log('ok 15 giọng từ máy chủ TTS: 9router và chuẩn OpenAI, dùng lại key, lưu âm thanh, báo hết lượt');
+
+  // 16: máy chủ nghe của người dùng (/audio/transcriptions, vd Parakeet)
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  const ask4 = { text: 'Ask not what your country, please.', words: ['As', 'k', 'not', 'what', 'your', 'coun', 'try', ',', 'please', '.'].map((word, i) => ({ word, start: i / 10, end: i / 10 + 0.1 })) };
+  store.settings = { ...store.settings, dubEar: 'server' }; makeCtx();
+  const nDg = dgCalls.length;
+  r = await msg({ type: 'dubListen', wav }); assert.deepEqual([r.ok, r.code], [false, 'config'], 'chưa cấu hình: báo lỗi'); assert.deepEqual([sttCalls.length, dgCalls.length], [0, nDg], 'có key Deepgram cũng không tự chuyển sang');
+  const P = { baseUrl: 'https://stt.example/v1/audio/transcriptions/', key: 'sttkey', model: 'parakeet-tdt-0.6b-v3', wav };
+  stt = () => J({ detail: 'Invalid API key.' }, 401); r = await msg({ type: 'saveStt', ...P }); assert.deepEqual([r.ok, r.code], [false, 'auth']); assert.ok(!store.secrets.stt, 'thử hỏng thì không lưu');
+  stt = () => J({ detail: "Unknown model 'x'" }, 400); r = await msg({ type: 'saveStt', ...P }); assert.match(r.error, /Unknown model/, 'hiện lý do máy chủ nói');
+  stt = () => J({ text: '' }); r = await msg({ type: 'saveStt', ...P }); assert.match(r.error, /không nghe ra câu mẫu/);
+  stt = () => J({ text: 'Ask not what your country' }); r = await msg({ type: 'saveStt', ...P }); assert.match(r.error, /mốc thời gian/);
+  stt = () => new Response('<html>'); r = await msg({ type: 'saveStt', ...P }); assert.match(r.error, /Base URL/);
+  r = await msg({ type: 'saveStt', ...P, baseUrl: 'stt.example' }); assert.equal(r.code, 'config'); r = await msg({ type: 'saveStt', ...P, model: '' }); assert.equal(r.code, 'need-model'); assert.ok(!store.secrets.stt);
+  stt = () => J(ask4); r = await msg({ type: 'saveStt', ...P }); assert.deepEqual([r.ok, r.exact, r.text, r.name], [true, true, ask4.text, 'stt.example'], JSON.stringify(r));
+  assert.deepEqual(sttCalls.at(-1), { url: 'https://stt.example/v1/audio/transcriptions', auth: 'Bearer sttkey', model: P.model, language: 'en', format: 'verbose_json', marks: ['word', 'segment'], bytes: 2000, type: 'audio/wav' });
+  k = await msg({ type: 'getCaps' }); assert.equal(k.stt, true); c = await msg({ type: 'getAiConfig' }); assert.deepEqual([c.stt.ready, c.stt.baseUrl, c.stt.hasKey], [true, 'https://stt.example/v1', true]); assert.ok(!JSON.stringify([k, c]).includes('sttkey'), 'không lộ key');
+  await msg({ type: 'saveStt', ...P, key: '' }); assert.equal(store.secrets.stt.apiKey, 'sttkey', 'để trống thì giữ key cũ');
+  r = await msg({ type: 'dubListen', wav, detect: true }); assert.deepEqual(JSON.parse(JSON.stringify(r)), { ok: true, words: [['Ask', 0], ['not', 200], ['what', 300], ['your', 400], ['country,', 500], ['please.', 800]].map(([t, s]) => ({ t, s })), lang: 'en', sure: 1 });
+  stt = () => { throw new TypeError('Failed to fetch'); }; r = await msg({ type: 'dubListen', wav }); assert.deepEqual([r.ok, r.code], [false, 'network']); assert.equal(dgCalls.length, nDg, 'máy chủ hỏng: không âm thầm dùng Deepgram');
+  store['dubw:oldvideo01'] = reg; assert.deepEqual([...(await msg({ type: 'dubHeard', videoId: 'oldvideo01' })).regions], [], 'lời Deepgram nghe không lẫn sang máy chủ');
+  r = await msg({ type: 'dubHeard', videoId: 'sttvideo01' }); assert.equal(r.by, 'server:' + P.model); await msg({ type: 'dubHeardSave', videoId: 'sttvideo01', by: r.by, regions: reg }); await wait(20);
+  assert.equal((await msg({ type: 'dubHeard', videoId: 'sttvideo01' })).regions.length, 1);
+  store.settings = { ...store.settings, dubEar: 'deepgram' }; assert.equal((await msg({ type: 'dubHeard', videoId: 'sttvideo01' })).regions.length, 0); assert.equal((await msg({ type: 'dubHeard', videoId: 'oldvideo01' })).regions.length, 1, 'bản lưu cũ vẫn dùng được với Deepgram');
+  await msg({ type: 'clearStt' }); k = await msg({ type: 'getCaps' }); assert.deepEqual([k.stt, k.deepgram], [false, true]);
+  console.log('ok 16 máy chủ nghe riêng: lưu sau khi nghe thử, ghép mảnh từ, không tự chuyển sang Deepgram, lời lưu tách theo bên nghe');
   console.log('DUB SMOKE PASSED');
   process.exit(0);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

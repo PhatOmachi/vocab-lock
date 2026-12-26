@@ -19,7 +19,7 @@ const TICK = 80;
 const LEAD = 40;           // xin dịch lượt kế khi phần đã dịch chỉ còn ngần này giây phía trước
 const LEAD_TTS = 100;      // như trên, khi dùng máy chủ TTS: dịch phải đi trước phần tạo giọng (AHEAD của server-voice.js)
 const HOLD_MAX = 8000;     // giữ hình chờ bản dịch tối đa (ms)
-const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ Deepgram nghe
+const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ nghe tiếng video
 const FILL_MAX = 25000;    // dừng hình tạo dự trữ giọng tối đa (ms), rồi đọc tới đâu hay tới đó
 const LATE_MAX = 2;        // giọng trễ hình quá số giây này thì giữ hình
 const DRY_MAX = 20000;     // chờ tiếng của video quá số ms này thì thôi
@@ -35,7 +35,7 @@ const NO_SOUND = 'Trình duyệt chưa cho phát tiếng. Bấm vào video một
  * findVoice(cài đặt giọng, chờ tối đa ms): giọng tiếng Việt của trình duyệt
  * onPaint(): trạng thái vừa đổi   onGone(): rời video hoặc extension vừa cập nhật
  * onFault(text, { settings, retry }): cả phiên không chạy tiếp được   onVoiceFault: chỉ giọng đọc hỏng
- * onDeaf(text): Deepgram không nghe được nhưng video có phụ đề của YouTube để quay về
+ * onDeaf(text): không nghe được tiếng nhưng video có phụ đề của YouTube để quay về
  */
 export function createSession({ v, id, want, cfg, client, note, settingsBtn, dictionary, findVoice, onPaint, onGone, onFault, onVoiceFault, onDeaf }) {
   const { send } = client;
@@ -440,14 +440,14 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     if (kind) onDeaf(text); else onFault(text, opts);
   }
 
-  function listen(saved) {
+  function listen({ by, saved }) {
     return createEar({
-      send, fetchAudio, videoId: id, v, saved,
+      send, fetchAudio, videoId: id, v, by, saved,
       onUnits: (list) => { if (!over) grow(list); },
       onFail(code, error) {
         if (over) return;
         if (code === 'not-english') deaf(kind ? 'Deepgram không nghe ra tiếng Anh trong video này.' : NOT_ENGLISH);
-        else deaf(error || 'Không nghe được tiếng của video.', { settings: ['auth', 'no-key', 'credit'].includes(code) ? 'dub' : '' });
+        else deaf(error || 'Không nghe được tiếng của video.', { settings: ['auth', 'no-key', 'credit', 'config', 'notfound'].includes(code) ? 'dub' : '' });
       }
     });
   }
@@ -459,7 +459,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     get want() { return want; },
     get cfg() { return cfg; },
     get kind() { return kind; },
-    /** Lời thoại đang lấy từ Deepgram hay từ phụ đề của YouTube */
+    /** Lời thoại đang lấy bằng cách nghe tiếng video, không phải từ phụ đề của YouTube */
     get listening() { return !!ear; },
     /** Mép trên của phụ đề, tính từ đáy trình phát; 0 khi chưa hiện */
     get captionTop() { return layer ? layer.top : 0; },
@@ -470,11 +470,11 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     /** Dữ liệu ban đầu, trước khi có lời thoại */
     configure(d) { cfg = d.settings; caps = d.caps; locked = !!d.pendingQuiz; },
 
-    /** Đã có lời thoại: { units, kind } hoặc { listen, saved, kind }. say: điều cần nói với người xem lúc bắt đầu */
+    /** Đã có lời thoại: { units, kind } hoặc { listen, by, saved, kind }. say: điều cần nói với người xem lúc bắt đầu */
     begin(transcript, { title, channel }, say = '') {
       kind = transcript.kind;
       notice = say;
-      if (transcript.listen) ear = listen(transcript.saved);
+      if (transcript.listen) ear = listen(transcript);
       else units = transcript.units;
       info = { title: String(title || '').slice(0, 200), channel: String(channel || '').slice(0, 100) };
       ready = true;

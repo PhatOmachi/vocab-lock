@@ -1,7 +1,7 @@
 /* API key và cấu hình máy chủ — chỉ nằm trên máy này, không xuất ra file */
 
 import { createQueue } from '../util/queue.js';
-import { dubLlmOf, llmName, llmReady, normLlm, normTts, ttsName, ttsReady } from './config.js';
+import { dubLlmOf, llmName, llmReady, normLlm, normStt, normTts, sttReady, ttsName, ttsReady } from './config.js';
 import { LLM_PRESETS } from './presets.js';
 
 const DEFAULTS = { deepgramKey: '', deepgramModel: 'nova-3', msKey: '', msRegion: '' };
@@ -19,6 +19,7 @@ export function createSecretsStore(storage) {
     s.llm = normLlm(s.llm);
     s.dubLlm = normLlm(s.dubLlm);
     s.tts = normTts(s.tts);
+    s.stt = normStt(s.stt);
     return s;
   }
 
@@ -42,7 +43,8 @@ export function createSecretsStore(storage) {
       mic: false, ...aiCaps, ...patch,
       llm: main, llmName: main ? llmName(s.llm) : 'AI', deepgram: !!s.deepgramKey,
       dubLlm: dubOk, dubLlmName: dubOk ? llmName(dub) : 'AI', dubOwn: llmReady(s.dubLlm),
-      tts, ttsName: tts ? ttsName(s.tts) : '', ttsRev: tts ? s.tts.rev : 0
+      tts, ttsName: tts ? ttsName(s.tts) : '', ttsRev: tts ? s.tts.rev : 0,
+      stt: sttReady(s.stt)
     };
     delete caps.gemini;
     await storage.set({ aiCaps: caps });

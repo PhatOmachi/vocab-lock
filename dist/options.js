@@ -657,6 +657,14 @@ ${prompt}` }] }] };
       rev: Number(c.rev) || 0
     };
   }
+  function normStt(c) {
+    c = c || {};
+    return {
+      baseUrl: normBase(String(c.baseUrl || "").trim().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/\/audio\/transcriptions$/i, "")),
+      apiKey: clean(c.apiKey, 400),
+      model: clean(c.model, 200)
+    };
+  }
 
   // src/features/options/llm-form.js
   var FORMAT_INFO = {
@@ -938,7 +946,9 @@ ${prompt}` }] }] };
     pageTrMaxBlocks: 300,
     // Dịch trang: trần số khối dịch mỗi lần bật
     dubSource: "youtube",
-    // Lời thoại lấy từ: 'youtube' = phụ đề của YouTube; 'auto' = phụ đề của kênh, còn lại Deepgram nghe; 'deepgram' = luôn nghe
+    // Lời thoại lấy từ: 'youtube' = phụ đề của YouTube; 'auto' = phụ đề của kênh, còn lại thì nghe; 'listen' = luôn nghe
+    dubEar: "deepgram",
+    // Ai nghe tiếng video: 'deepgram', hoặc 'server' = máy chủ nghe của người dùng
     dubVoice: "edge-female",
     // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh, 'tts' = máy chủ TTS của người dùng
     dubEdgeVoice: "edge-female",
@@ -1010,7 +1020,9 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = "natural";
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = "altdblclick";
     if (out.quickSource !== "ai") out.quickSource = "mt";
-    if (out.dubSource !== "auto" && out.dubSource !== "deepgram") out.dubSource = "youtube";
+    if (out.dubSource === "deepgram") out.dubSource = "listen";
+    if (out.dubSource !== "auto" && out.dubSource !== "listen") out.dubSource = "youtube";
+    if (out.dubEar !== "server") out.dubEar = "deepgram";
     if (out.dubVoice !== "edge-male" && out.dubVoice !== "tts") out.dubVoice = "edge-female";
     if (out.dubVoice !== "tts") out.dubEdgeVoice = out.dubVoice;
     else if (out.dubEdgeVoice !== "edge-male") out.dubEdgeVoice = "edge-female";
@@ -1625,6 +1637,62 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     };
   }
 
+  // src/core/util/bytes.js
+  function bufToB64(buf) {
+    const bytes = new Uint8Array(buf);
+    let s = "";
+    const step = 32768;
+    for (let i = 0; i < bytes.length; i += step) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(s);
+  }
+
+  // src/features/options/stt-form.js
+  var SAMPLE = "assets/nghe-thu.wav";
+  var SAMPLE_MS = 4800;
+  function createSttForm({ state, send }) {
+    const base = $("#sttBase"), key = $("#sttKey"), model = $("#sttModel");
+    const say = (...args) => setMsg($("#sttMsg"), ...args);
+    function keyHint() {
+      const { stt } = state.config;
+      key.placeholder = stt.hasKey && stt.baseUrl === normStt({ baseUrl: base.value }).baseUrl ? `Đã lưu: ${stt.masked} — để trống để giữ key cũ` : "Để trống nếu máy chủ không đặt key";
+    }
+    base.addEventListener("input", keyHint);
+    onBusyClick("#sttSave", async () => {
+      say("info", "Đang gửi một câu tiếng Anh cho máy chủ nghe thử…", { loading: true });
+      const wav = bufToB64(await (await fetch(SAMPLE)).arrayBuffer());
+      const r = await send({ type: "saveStt", baseUrl: base.value.trim(), key: key.value.trim(), model: model.value.trim(), wav });
+      if (!r || !r.ok) {
+        say("error", r && r.error || "Không gọi được máy chủ.");
+        return;
+      }
+      await state.loadConfig();
+      const heard = `Đã lưu. Máy chủ nghe được: “${r.text}”, mất ${seconds(r.ms)} giây cho đoạn dài ${seconds(SAMPLE_MS)} giây.`;
+      const notes = [
+        r.ms > SAMPLE_MS && "Chậm hơn tốc độ nói nên video sẽ phải dừng chờ, thử model nhẹ hơn hoặc bấm lại lần nữa (lần đầu máy chủ còn nạp model).",
+        !r.exact && "Máy chủ không trả mốc thời gian từng từ nên giọng Việt khớp hình kém hơn."
+      ].filter(Boolean);
+      say(notes.length ? "info" : "success", [heard, ...notes].join(" "));
+    });
+    $("#sttClear").addEventListener("click", async () => {
+      if (!confirm("Xóa cấu hình máy chủ nghe (kể cả API key) khỏi máy?")) return;
+      await send({ type: "clearStt" });
+      say("", "");
+      state.loadConfig();
+    });
+    return {
+      fill() {
+        const { stt } = state.config;
+        base.value = stt.baseUrl;
+        model.value = stt.model;
+        key.value = "";
+        $("#sttClear").hidden = !stt.baseUrl;
+        keyHint();
+      }
+    };
+  }
+
   // src/features/options/tts-form.js
   var OPENAI_VOICES = ["alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer"];
   var SLOW_MS = 8e3;
@@ -1704,13 +1772,14 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
 
   // src/features/options/dub.js
   var SLOW_LLM_MS = 6e3;
-  var SAMPLE = "Chào bạn, mình sẽ thuyết minh video cho bạn. Năm 2026, các model AI viết code nhanh hơn 30% so với năm ngoái.";
+  var SAMPLE2 = "Chào bạn, mình sẽ thuyết minh video cho bạn. Năm 2026, các model AI viết code nhanh hơn 30% so với năm ngoái.";
   var NO_VOICE = "Trình duyệt này không có giọng đọc tiếng Việt. Hãy dùng Microsoft Edge, hoặc chọn máy chủ TTS của bạn.";
   var SOURCE_HELP = {
-    youtube: "Video không có phụ đề tiếng Anh thì Vocab Lock hỏi trước khi cho Deepgram nghe.",
-    auto: "Có phụ đề của kênh thì dùng. Phụ đề YouTube tự tạo, hoặc không có phụ đề, thì Deepgram nghe luôn, không hỏi lại.",
-    deepgram: "Deepgram nghe mọi video bạn bật thuyết minh hoặc phụ đề Việt, kể cả video có phụ đề của kênh."
+    youtube: "Video không có phụ đề tiếng Anh thì mới nghe tiếng video. Nghe bằng Deepgram thì Vocab Lock hỏi trước, vì tốn tiền.",
+    auto: "Có phụ đề của kênh thì dùng. Phụ đề YouTube tự tạo, hoặc không có phụ đề, thì nghe tiếng video luôn, không hỏi lại.",
+    listen: "Nghe mọi video bạn bật thuyết minh hoặc phụ đề Việt, kể cả video có phụ đề của kênh."
   };
+  var EAR_MISSING = { deepgram: "Chưa có key Deepgram", server: "Chưa cấu hình xong máy chủ nghe" };
   function createVoice(ctx) {
     const { state, findVoice } = ctx;
     const select = $("#dubVoice"), say = (...args) => setMsg($("#dubMsg"), ...args);
@@ -1744,7 +1813,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
       const voice = await findVoice(select.value);
       if (!voice) return;
       speechSynthesis.cancel();
-      utterance = Object.assign(new SpeechSynthesisUtterance(SAMPLE), {
+      utterance = Object.assign(new SpeechSynthesisUtterance(SAMPLE2), {
         voice,
         lang: "vi-VN",
         onend: () => say("", ""),
@@ -1822,14 +1891,20 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     deepgram.key.addEventListener("keydown", (e) => {
       if (e.key === "Enter") deepgram.save();
     });
-    function sourceHelp() {
-      const { dubSource } = state.settings, bare = !state.config.deepgram.set;
-      $("#dubSourceHelp").textContent = bare && dubSource !== "youtube" ? "Chưa có key Deepgram nên vẫn đang dùng phụ đề của YouTube." : SOURCE_HELP[dubSource];
+    const stt = createSttForm(ctx);
+    function renderSource() {
+      const { dubSource, dubEar } = state.settings, { stt: own, deepgram: dg } = state.config;
+      const server = dubEar === "server", ready = !!(server ? own.ready : dg.set);
+      $("#sttBox").hidden = !server;
+      $("#dubDgBox").hidden = server;
+      setStatus("#dubDgStatus", ready ? "ok" : "none", ready && (server ? `Máy chủ · ${own.name}` : "Deepgram"));
+      $("#dubSourceHelp").textContent = !ready && dubSource !== "youtube" ? `${EAR_MISSING[dubEar]} nên vẫn đang dùng phụ đề của YouTube.` : SOURCE_HELP[dubSource];
     }
-    for (const id of ["dubSource", "dubOrigVolume", "dubRate", "dubMaxRate", "dubCapSize", "dubCapAlign"]) setupSelect("#" + id);
+    for (const id of ["dubSource", "dubEar", "dubOrigVolume", "dubRate", "dubMaxRate", "dubCapSize", "dubCapAlign"]) setupSelect("#" + id);
     createFontPicker(ctx);
     const fields = bindFields(state, {
       dubSource: choice("#dubSource"),
+      dubEar: choice("#dubEar"),
       dubOrigVolume: choice("#dubOrigVolume"),
       dubRate: choice("#dubRate"),
       dubMaxRate: choice("#dubMaxRate"),
@@ -1849,7 +1924,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
         preview.style(settings);
         preview.show(line2, settings.dubCapVi ? "Phụ đề sẽ trông như thế này." : "");
         voice.onSettings();
-        sourceHelp();
+        renderSource();
       },
       onConfig() {
         const { dub, llm: main, deepgram: dg } = state.config;
@@ -1857,7 +1932,8 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
         if (dub.ready) setStatus("#dubAiStatus", "ok", `AI riêng · ${dub.name}`);
         else setStatus("#dubAiStatus", "none", main.ready && `Dùng chung AI chính · ${main.name}`);
         deepgram.fill(dg);
-        sourceHelp();
+        stt.fill();
+        renderSource();
         voice.onConfig();
       }
     };
@@ -2088,7 +2164,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
       settings: normSettings(),
       caps: { llm: false, llmName: "AI", deepgram: false, mic: false },
       /** Cấu hình AI đang lưu; không chứa key, chỉ có vài ký tự đầu cuối để nhận ra */
-      config: { llm: {}, dub: {}, tts: {}, deepgram: {}, ms: {} },
+      config: { llm: {}, dub: {}, tts: {}, stt: {}, deepgram: {}, ms: {} },
       async start(list) {
         sections.push(...list);
         state.settings = (await loadData()).settings;

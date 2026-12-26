@@ -29,7 +29,7 @@ function badge(text) {
 /**
  * rows: [{ id, icon: tên icon trong ui/icon.js | text: chữ trong khung, label, … }], mỗi dòng thuộc một trong ba kiểu:
  *   công tắc: on() cho biết đang bật hay không, run(bật?) được gọi khi bấm;
- *   chọn một mức: value() là mức đang dùng, options: [[mức, chữ]], pick(mức), hint: lời giải thích ở đầu trang con;
+ *   chọn một mức: value() là mức đang dùng, options() trả [[mức, chữ]], pick(mức), hint(): lời giải thích ở đầu trang con;
  *   mục bấm: run().
  * onSize(): bảng vừa mở, đóng hoặc đổi chiều cao.
  */
@@ -63,7 +63,7 @@ export function createMenu({ rows, onSize = () => {} }) {
   });
 
   /** Chữ của mức đang dùng; mức lạ (sửa tay, nhập từ file) thì hiện nguyên số */
-  const nameOf = (r) => { const v = r.value(), o = r.options.find((x) => x[0] === v); return o ? o[1] : String(v); };
+  const nameOf = (r) => { const v = r.value(), o = r.options().find((x) => x[0] === v); return o ? o[1] : String(v); };
 
   function paint() {
     rows.forEach((r, i) => {
@@ -86,7 +86,7 @@ export function createMenu({ rows, onSize = () => {} }) {
       back.prepend(icon('chevron', 20));
       back.addEventListener('click', (e) => page(null, e.detail === 0));
       head.append(back);
-      menu.replaceChildren(head, ...(r.hint ? [make('div', 'hint', r.hint)] : []), ...r.options.map(([v, text]) => {
+      menu.replaceChildren(head, make('div', 'hint', r.hint()), ...r.options().map(([v, text]) => {
         const b = make('button', 'opt', text);
         b.vlValue = v;
         b.setAttribute('role', 'menuitemradio');

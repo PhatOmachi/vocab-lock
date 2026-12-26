@@ -24,7 +24,7 @@ export function createState({ client, flag }) {
     settings: normSettings(),
     caps: { llm: false, llmName: 'AI', deepgram: false, mic: false },
     /** Cấu hình AI đang lưu; không chứa key, chỉ có vài ký tự đầu cuối để nhận ra */
-    config: { llm: {}, dub: {}, tts: {}, deepgram: {}, ms: {} },
+    config: { llm: {}, dub: {}, tts: {}, stt: {}, deepgram: {}, ms: {} },
 
     async start(list) {
       sections.push(...list);
