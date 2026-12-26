@@ -19,8 +19,11 @@ function ask(cmd, { event, maxChars, mine, ms, late }) {
   });
 }
 
-/** Phụ đề tiếng Anh: { status: ok | no-captions | no-english | timeout, body, title, channel, live, asr } */
-export const loadCaptions = (videoId) => ask({ cmd: 'load', videoId },
+/**
+ * Phụ đề tiếng Anh: { status: ok | skipped | no-captions | no-english | timeout, kind, body, title, channel, live, asr }
+ * skip: loại phụ đề không cần ('asr', 'manual'). Gặp loại đó thì trả 'skipped', không bật CC để lấy lời
+ */
+export const loadCaptions = (videoId, skip = []) => ask({ cmd: 'load', videoId, skip },
   { event: HOOK.data, maxChars: 6e6, mine: (m) => m.videoId === videoId, ms: 16000, late: { status: 'timeout' } });
 
 let seq = 0;

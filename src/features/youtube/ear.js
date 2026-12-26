@@ -1,4 +1,4 @@
-/* Video không có phụ đề: nghe trước phần tiếng trình phát đã nạp sẵn.
+/* Không dùng phụ đề của YouTube: nghe trước phần tiếng trình phát đã nạp sẵn.
    Tiếng (hook.js) -> giải mã, cắt ở chỗ lặng -> Deepgram (lõi, 'dubListen') -> đoạn đọc. */
 
 import { quietest, silent, SR, wav } from '../../core/dub/audio.js';

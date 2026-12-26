@@ -35,8 +35,9 @@ const NO_SOUND = 'Trình duyệt chưa cho phát tiếng. Bấm vào video một
  * findVoice(cài đặt giọng, chờ tối đa ms): giọng tiếng Việt của trình duyệt
  * onPaint(): trạng thái vừa đổi   onGone(): rời video hoặc extension vừa cập nhật
  * onFault(text, { settings, retry }): cả phiên không chạy tiếp được   onVoiceFault: chỉ giọng đọc hỏng
+ * onDeaf(text): Deepgram không nghe được nhưng video có phụ đề của YouTube để quay về
  */
-export function createSession({ v, id, want, cfg, client, note, settingsBtn, dictionary, findVoice, onPaint, onGone, onFault, onVoiceFault }) {
+export function createSession({ v, id, want, cfg, client, note, settingsBtn, dictionary, findVoice, onPaint, onGone, onFault, onVoiceFault, onDeaf }) {
   const { send } = client;
   const video = createVideoControl(v);
   const edge = createEdgeVoice();
@@ -52,6 +53,8 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
   let selfPlay = false;         // cú 'play' sắp tới là do mình
   let voice = null, server = null, serverRev = 0, serverTold = false, faults = 0, told = false;
   let ear = null, layer = null, status = '', timer = 0;
+  let kind = '';                // phụ đề YouTube của video: 'asr' | 'manual' | '' (không có)
+  let notice = '';              // điều cần nói lúc bắt đầu, thay cho câu "Đang thuyết minh"
 
   const translator = createLineTranslator({
     stream: client.stream,
@@ -61,6 +64,8 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     onFatal: (error) => onFault(error, { settings: 'dub' })
   });
   const { vi } = translator;
+
+  const sayStart = (text) => (notice ? note.say(notice, { ms: 10000, buttons: [settingsBtn('dub')] }) : note.say(text, { ms: 4000 }));
 
   /** Người xem tắt phụ đề bằng nút CC của YouTube thì phụ đề ở đây ẩn theo */
   const captionsOff = () => !ear && cc.off;
@@ -174,7 +179,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     if (hold === 'speech') release();
     const u = units[next], quiet = v.muted, rate = video.rate;
     if (ear && !quiet && !(u && u.s <= t) && !ear.ready(t)) {
-      if (ear.dry > DRY_MAX) onFault(NO_AUDIO); else wait('listen');
+      if (ear.dry > DRY_MAX) deaf(NO_AUDIO); else wait('listen');
       return;
     }
     if (!u) { release(); return; }
@@ -219,7 +224,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     if (ear && !v.paused && !v.seeking) {
       ear.step(t);
       if (over) return;
-      if (ear.dry > DRY_MAX) { onFault(NO_AUDIO); return; }
+      if (ear.dry > DRY_MAX) { deaf(NO_AUDIO); return; }
     }
     if (captionsOff()) return; // không hiện gì thì khỏi dịch
     next = playing(units, t);
@@ -260,7 +265,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     const done = () => { off(); faults = 0; video.speed(); tick(); };
     const start = () => {
       one.started = true;
-      if (!told) { told = true; note.say(RUNNING, { ms: 4000 }); } else if (one.slow) note.hide();
+      if (!told) { told = true; sayStart(RUNNING); } else if (one.slow) note.hide();
     };
     const opts = { rate: plan.voice, volume: video.voiceVolume };
     if (clip) {
@@ -354,7 +359,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     relocate();
     if (!inAd()) duck();
     onPaint();
-    note.say(v.paused ? 'Đã bật thuyết minh tiếng Việt. Bấm phát video để nghe.' : RUNNING, { ms: 4000 });
+    sayStart(v.paused ? 'Đã bật thuyết minh tiếng Việt. Bấm phát video để nghe.' : RUNNING);
     tick();
   }
 
@@ -430,14 +435,19 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     next = i < 0 ? list.length : i;
   }
 
+  /** Không nghe được tiếng của video: có phụ đề của YouTube thì quay về dùng, không thì dừng */
+  function deaf(text, opts) {
+    if (kind) onDeaf(text); else onFault(text, opts);
+  }
+
   function listen(saved) {
     return createEar({
       send, fetchAudio, videoId: id, v, saved,
       onUnits: (list) => { if (!over) grow(list); },
       onFail(code, error) {
         if (over) return;
-        if (code === 'not-english') onFault(NOT_ENGLISH);
-        else onFault(error || 'Không nghe được tiếng của video.', { settings: ['auth', 'no-key', 'credit'].includes(code) ? 'ai' : '' });
+        if (code === 'not-english') deaf(kind ? 'Deepgram không nghe ra tiếng Anh trong video này.' : NOT_ENGLISH);
+        else deaf(error || 'Không nghe được tiếng của video.', { settings: ['auth', 'no-key', 'credit'].includes(code) ? 'dub' : '' });
       }
     });
   }
@@ -448,6 +458,9 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     get voiced() { return voiced; },
     get want() { return want; },
     get cfg() { return cfg; },
+    get kind() { return kind; },
+    /** Lời thoại đang lấy từ Deepgram hay từ phụ đề của YouTube */
+    get listening() { return !!ear; },
     /** Mép trên của phụ đề, tính từ đáy trình phát; 0 khi chưa hiện */
     get captionTop() { return layer ? layer.top : 0; },
     captionsOff,
@@ -457,8 +470,10 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     /** Dữ liệu ban đầu, trước khi có lời thoại */
     configure(d) { cfg = d.settings; caps = d.caps; locked = !!d.pendingQuiz; },
 
-    /** Đã có lời thoại: { units } hoặc { listen, saved } */
-    begin(transcript, { title, channel }) {
+    /** Đã có lời thoại: { units, kind } hoặc { listen, saved, kind }. say: điều cần nói với người xem lúc bắt đầu */
+    begin(transcript, { title, channel }, say = '') {
+      kind = transcript.kind;
+      notice = say;
       if (transcript.listen) ear = listen(transcript.saved);
       else units = transcript.units;
       info = { title: String(title || '').slice(0, 200), channel: String(channel || '').slice(0, 100) };
@@ -475,7 +490,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
       for (const [type, fn] of Object.entries(ON)) v.addEventListener(type, fn);
       timer = setInterval(() => { tick(); paintCaption(); }, TICK);
       if (want) { voiceOn(); return; }
-      note.say('Đã bật phụ đề tiếng Việt, đang dịch…', { ms: 4000 });
+      sayStart('Đã bật phụ đề tiếng Việt, đang dịch…');
       tick();
     },
 

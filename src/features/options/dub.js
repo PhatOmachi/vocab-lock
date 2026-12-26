@@ -1,10 +1,11 @@
-/* Mục "Thuyết minh YouTube": AI dịch lời thoại, giọng đọc và phụ đề */
+/* Mục "Thuyết minh YouTube": AI dịch lời thoại, nguồn lời thoại, giọng đọc và phụ đề */
 
 import { combobox } from '../../ui/select.js';
 import { $ } from '../../ui/static-page.js';
 import { setMsg } from '../../ui/widgets.js';
 import { createCaption } from '../youtube/caption.js';
 import { bindFields, check, choice } from './fields.js';
+import { createKeyForm } from './key-form.js';
 import { createLlmForm } from './llm-form.js';
 import { seconds, setStatus, setupSelect } from './parts.js';
 import { createTtsForm } from './tts-form.js';
@@ -12,6 +13,11 @@ import { createTtsForm } from './tts-form.js';
 const SLOW_LLM_MS = 6000;
 const SAMPLE = 'Chào bạn, mình sẽ thuyết minh video cho bạn. Năm 2026, các model AI viết code nhanh hơn 30% so với năm ngoái.';
 const NO_VOICE = 'Trình duyệt này không có giọng đọc tiếng Việt. Hãy dùng Microsoft Edge, hoặc chọn máy chủ TTS của bạn.';
+const SOURCE_HELP = {
+  youtube: 'Video không có phụ đề tiếng Anh thì Vocab Lock hỏi trước khi cho Deepgram nghe.',
+  auto: 'Có phụ đề của kênh thì dùng. Phụ đề YouTube tự tạo, hoặc không có phụ đề, thì Deepgram nghe luôn, không hỏi lại.',
+  deepgram: 'Deepgram nghe mọi video bạn bật thuyết minh hoặc phụ đề Việt, kể cả video có phụ đề của kênh.'
+};
 
 /** findVoice(tên): giọng tiếng Việt của trình duyệt */
 function createVoice(ctx) {
@@ -87,7 +93,7 @@ function createFontPicker({ browser }) {
 }
 
 export function createDub(ctx) {
-  const { state } = ctx;
+  const { state, flag } = ctx;
   const llm = createLlmForm(ctx, {
     slot: 'dub',
     ids: {
@@ -98,11 +104,22 @@ export function createDub(ctx) {
     clear: { ask: 'Xóa AI riêng (kể cả API key) và quay về dùng AI chính để dịch thuyết minh?', flag: ['Đã xóa AI riêng', 'Thuyết minh dùng lại AI chính.'] }
   });
   const voice = createVoice(ctx);
+  // Cùng một key với mục "AI & giọng nói"; không gửi model nên giữ model đang chọn ở đó
+  const deepgram = createKeyForm(ctx, {
+    prefix: 'dubDg', command: 'saveDeepgram', keyLabel: 'Deepgram API key', extra: () => ({}),
+    checking: 'Đang kiểm tra key với Deepgram…', done: 'Kết nối thành công.', onSaved: () => flag('success', 'Đã kết nối Deepgram')
+  });
+  deepgram.key.addEventListener('keydown', (e) => { if (e.key === 'Enter') deepgram.save(); });
+  /** Chọn Deepgram mà chưa có key thì nói rõ đang dùng gì */
+  function sourceHelp() {
+    const { dubSource } = state.settings, bare = !state.config.deepgram.set;
+    $('#dubSourceHelp').textContent = bare && dubSource !== 'youtube' ? 'Chưa có key Deepgram nên vẫn đang dùng phụ đề của YouTube.' : SOURCE_HELP[dubSource];
+  }
 
-  for (const id of ['dubOrigVolume', 'dubRate', 'dubMaxRate', 'dubCapSize', 'dubCapAlign']) setupSelect('#' + id);
+  for (const id of ['dubSource', 'dubOrigVolume', 'dubRate', 'dubMaxRate', 'dubCapSize', 'dubCapAlign']) setupSelect('#' + id);
   createFontPicker(ctx);
   const fields = bindFields(state, {
-    dubOrigVolume: choice('#dubOrigVolume'), dubRate: choice('#dubRate'), dubMaxRate: choice('#dubMaxRate'),
+    dubSource: choice('#dubSource'), dubOrigVolume: choice('#dubOrigVolume'), dubRate: choice('#dubRate'), dubMaxRate: choice('#dubMaxRate'),
     dubCapEn: check('#dubCapEn'), dubCapVi: check('#dubCapVi'), dubCapFont: choice('#dubCapFont'), dubCapSize: choice('#dubCapSize'), dubCapAlign: choice('#dubCapAlign')
   });
 
@@ -118,12 +135,15 @@ export function createDub(ctx) {
       preview.style(settings);
       preview.show(line, settings.dubCapVi ? 'Phụ đề sẽ trông như thế này.' : '');
       voice.onSettings();
+      sourceHelp();
     },
     onConfig() {
-      const { dub, llm: main } = state.config;
+      const { dub, llm: main, deepgram: dg } = state.config;
       llm.fill();
       if (dub.ready) setStatus('#dubAiStatus', 'ok', `AI riêng · ${dub.name}`);
       else setStatus('#dubAiStatus', 'none', main.ready && `Dùng chung AI chính · ${main.name}`);
+      deepgram.fill(dg);
+      sourceHelp();
       voice.onConfig();
     }
   };

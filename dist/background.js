@@ -1821,6 +1821,8 @@ Lines: ${JSON.stringify(lines.map(({ id, max, en }) => ({ id, max, en })))}`;
     // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
     pageTrMaxBlocks: 300,
     // Dịch trang: trần số khối dịch mỗi lần bật
+    dubSource: "youtube",
+    // Lời thoại lấy từ: 'youtube' = phụ đề của YouTube; 'auto' = phụ đề của kênh, còn lại Deepgram nghe; 'deepgram' = luôn nghe
     dubVoice: "edge-female",
     // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh, 'tts' = máy chủ TTS của người dùng
     dubEdgeVoice: "edge-female",
@@ -1896,6 +1898,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = "natural";
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = "altdblclick";
     if (out.quickSource !== "ai") out.quickSource = "mt";
+    if (out.dubSource !== "auto" && out.dubSource !== "deepgram") out.dubSource = "youtube";
     if (out.dubVoice !== "edge-male" && out.dubVoice !== "tts") out.dubVoice = "edge-female";
     if (out.dubVoice !== "tts") out.dubEdgeVoice = out.dubVoice;
     else if (out.dubEdgeVoice !== "edge-male") out.dubEdgeVoice = "edge-female";

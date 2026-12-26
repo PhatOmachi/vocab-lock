@@ -50,6 +50,8 @@
     // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
     pageTrMaxBlocks: 300,
     // Dịch trang: trần số khối dịch mỗi lần bật
+    dubSource: "youtube",
+    // Lời thoại lấy từ: 'youtube' = phụ đề của YouTube; 'auto' = phụ đề của kênh, còn lại Deepgram nghe; 'deepgram' = luôn nghe
     dubVoice: "edge-female",
     // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh, 'tts' = máy chủ TTS của người dùng
     dubEdgeVoice: "edge-female",
@@ -117,6 +119,7 @@
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = "natural";
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = "altdblclick";
     if (out.quickSource !== "ai") out.quickSource = "mt";
+    if (out.dubSource !== "auto" && out.dubSource !== "deepgram") out.dubSource = "youtube";
     if (out.dubVoice !== "edge-male" && out.dubVoice !== "tts") out.dubVoice = "edge-female";
     if (out.dubVoice !== "tts") out.dubEdgeVoice = out.dubVoice;
     else if (out.dubEdgeVoice !== "edge-male") out.dubEdgeVoice = "edge-female";
@@ -157,8 +160,8 @@
       tell(cmd);
     });
   }
-  var loadCaptions = (videoId2) => ask(
-    { cmd: "load", videoId: videoId2 },
+  var loadCaptions = (videoId2, skip = []) => ask(
+    { cmd: "load", videoId: videoId2, skip },
     { event: HOOK.data, maxChars: 6e6, mine: (m) => m.videoId === videoId2, ms: 16e3, late: { status: "timeout" } }
   );
   var seq = 0;
@@ -175,6 +178,7 @@
   var ICONS = {
     speaker: ["M11 5 6 9H2v6h4l5 4V5z", "M15.5 8.5a5 5 0 0 1 0 7", "M19 5a10 10 0 0 1 0 14"],
     mic: ["M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 19v3"],
+    wave: ["M4 10v4", "M8 6v12", "M12 3v18", "M16 7v10", "M20 10v4"],
     stop: ["M7 7h10v10H7z"],
     sparkles: ["M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z", "M19 3v4", "M21 5h-4", "M5 17v4", "M7 19H3"],
     check: ["M20 6 9 17l-5-5"],
@@ -1748,19 +1752,23 @@
   var NOT_ENGLISH = "Video này không nói tiếng Anh nên chưa dịch được.";
   var ASK_LISTEN = "Video này không có phụ đề tiếng Anh. Cho Deepgram nghe tiếng video để dịch? Khoảng 0,3 USD cho mỗi giờ video, trừ vào tài khoản Deepgram của bạn.";
   var fault = (text, opts = {}) => ({ fault: text, ...opts });
-  async function readTranscript({ captions, videoId: videoId2, canListen, send, confirm, still }) {
-    const { status, live, asr, body } = captions;
+  var skipKinds = (source) => ({ auto: ["asr"], deepgram: ["asr", "manual"] })[source] || [];
+  var listensTo = (source, kind) => !kind || skipKinds(source).includes(kind);
+  async function readTranscript({ captions, source, videoId: videoId2, canListen, send, confirm, still }) {
+    const { status, live, asr, body, kind = "" } = captions;
     if (live) return fault("Chưa hỗ trợ video phát trực tiếp.");
     if (status === "no-english" && asr) return fault(NOT_ENGLISH);
-    if (status === "no-captions" || status === "no-english") {
-      if (!canListen) return fault("Video này không có phụ đề tiếng Anh. Nhập key Deepgram thì Vocab Lock nghe được tiếng của video.", { settings: "ai" });
+    if (status === "skipped" || status === "no-captions" || status === "no-english") {
+      if (!canListen) return fault("Video này không có phụ đề tiếng Anh. Nhập key Deepgram thì Vocab Lock nghe được tiếng của video.", { settings: "dub" });
       const saved = (await send({ type: "dubHeard", videoId: videoId2 }) || {}).regions || [];
-      if (!still() || !saved.length && !await confirm(ASK_LISTEN, "Nghe video", "Thôi")) return null;
-      return { listen: true, saved };
+      if (!still()) return null;
+      const agreed = source !== "youtube" || saved.length;
+      if (!agreed && !await confirm(ASK_LISTEN, "Nghe video", "Thôi")) return null;
+      return { listen: true, saved, kind };
     }
     if (status !== "ok") return fault("Không lấy được phụ đề. Tải lại trang rồi thử lại nhé.", { retry: true });
     const units = buildUnits(parseJson3(body));
-    return units.length ? { units } : fault("Phụ đề của video này không có lời thoại.");
+    return units.length ? { units, kind } : fault("Phụ đề của video này không có lời thoại.");
   }
 
   // src/features/youtube/video-control.js
@@ -1826,7 +1834,7 @@
   var NO_AUDIO = "Không lấy được tiếng của video này. Tải lại trang rồi thử lại nhé.";
   var NO_VOICE = "Trình duyệt này không có giọng đọc tiếng Việt. Hãy mở video bằng Microsoft Edge, hoặc đặt máy chủ TTS riêng trong cài đặt.";
   var NO_SOUND = "Trình duyệt chưa cho phát tiếng. Bấm vào video một lần rồi bật lại nhé.";
-  function createSession({ v, id, want, cfg, client, note, settingsBtn, dictionary: dictionary2, findVoice, onPaint, onGone, onFault, onVoiceFault }) {
+  function createSession({ v, id, want, cfg, client, note, settingsBtn, dictionary: dictionary2, findVoice, onPaint, onGone, onFault, onVoiceFault, onDeaf }) {
     const { send } = client;
     const video = createVideoControl(v);
     const edge = createEdgeVoice();
@@ -1842,6 +1850,8 @@
     let selfPlay = false;
     let voice = null, server = null, serverRev = 0, serverTold = false, faults = 0, told = false;
     let ear = null, layer = null, status = "", timer = 0;
+    let kind = "";
+    let notice = "";
     const translator = createLineTranslator({
       stream: client.stream,
       meta: () => ({ videoId: id, ...info }),
@@ -1852,6 +1862,7 @@
       onFatal: (error) => onFault(error, { settings: "dub" })
     });
     const { vi } = translator;
+    const sayStart = (text) => notice ? note.say(notice, { ms: 1e4, buttons: [settingsBtn("dub")] }) : note.say(text, { ms: 4e3 });
     const captionsOff = () => !ear && cc.off;
     const lead = () => server ? LEAD_TTS : LEAD2;
     const relocate = () => {
@@ -1979,7 +1990,7 @@
       if (hold === "speech") release();
       const u = units[next], quiet = v.muted, rate = video.rate;
       if (ear && !quiet && !(u && u.s <= t) && !ear.ready(t)) {
-        if (ear.dry > DRY_MAX) onFault(NO_AUDIO);
+        if (ear.dry > DRY_MAX) deaf(NO_AUDIO);
         else wait("listen");
         return;
       }
@@ -2054,7 +2065,7 @@
         ear.step(t);
         if (over) return;
         if (ear.dry > DRY_MAX) {
-          onFault(NO_AUDIO);
+          deaf(NO_AUDIO);
           return;
         }
       }
@@ -2103,7 +2114,7 @@
         one.started = true;
         if (!told) {
           told = true;
-          note.say(RUNNING, { ms: 4e3 });
+          sayStart(RUNNING);
         } else if (one.slow) note.hide();
       };
       const opts = { rate: plan.voice, volume: video.voiceVolume };
@@ -2211,7 +2222,7 @@
       relocate();
       if (!inAd()) duck();
       onPaint();
-      note.say(v.paused ? "Đã bật thuyết minh tiếng Việt. Bấm phát video để nghe." : RUNNING, { ms: 4e3 });
+      sayStart(v.paused ? "Đã bật thuyết minh tiếng Việt. Bấm phát video để nghe." : RUNNING);
       tick();
     }
     function voiceOff() {
@@ -2287,6 +2298,10 @@
       units = list;
       next = i < 0 ? list.length : i;
     }
+    function deaf(text, opts) {
+      if (kind) onDeaf(text);
+      else onFault(text, opts);
+    }
     function listen(saved) {
       return createEar({
         send,
@@ -2299,8 +2314,8 @@
         },
         onFail(code, error) {
           if (over) return;
-          if (code === "not-english") onFault(NOT_ENGLISH);
-          else onFault(error || "Không nghe được tiếng của video.", { settings: ["auth", "no-key", "credit"].includes(code) ? "ai" : "" });
+          if (code === "not-english") deaf(kind ? "Deepgram không nghe ra tiếng Anh trong video này." : NOT_ENGLISH);
+          else deaf(error || "Không nghe được tiếng của video.", { settings: ["auth", "no-key", "credit"].includes(code) ? "dub" : "" });
         }
       });
     }
@@ -2318,6 +2333,13 @@
       get cfg() {
         return cfg;
       },
+      get kind() {
+        return kind;
+      },
+      /** Lời thoại đang lấy từ Deepgram hay từ phụ đề của YouTube */
+      get listening() {
+        return !!ear;
+      },
       /** Mép trên của phụ đề, tính từ đáy trình phát; 0 khi chưa hiện */
       get captionTop() {
         return layer ? layer.top : 0;
@@ -2331,8 +2353,10 @@
         caps = d.caps;
         locked = !!d.pendingQuiz;
       },
-      /** Đã có lời thoại: { units } hoặc { listen, saved } */
-      begin(transcript, { title, channel }) {
+      /** Đã có lời thoại: { units, kind } hoặc { listen, saved, kind }. say: điều cần nói với người xem lúc bắt đầu */
+      begin(transcript, { title, channel }, say = "") {
+        kind = transcript.kind;
+        notice = say;
         if (transcript.listen) ear = listen(transcript.saved);
         else units = transcript.units;
         info = { title: String(title || "").slice(0, 200), channel: String(channel || "").slice(0, 100) };
@@ -2360,7 +2384,7 @@
           voiceOn();
           return;
         }
-        note.say("Đã bật phụ đề tiếng Việt, đang dịch…", { ms: 4e3 });
+        sayStart("Đã bật phụ đề tiếng Việt, đang dịch…");
         tick();
       },
       /** Bật giọng; chưa sẵn sàng thì begin() lo sau */
@@ -2430,9 +2454,10 @@
   // src/features/youtube/dub.js
   var LABEL = "Thuyết minh và phụ đề Việt (Vocab Lock)";
   var RATES = [[0, "Tự động"], ...[0.8, 1, 1.2, 1.4, 1.6, 1.8, 2].map((x) => [x, `${String(x).replace(".", ",")}×`])];
+  var SOURCES = [["youtube", "Phụ đề YouTube"], ["auto", "Tự chọn"], ["deepgram", "Luôn dùng Deepgram"]];
   function createDub({ client, dictionary: dictionary2, findVoice }) {
     let S = null;
-    let readRate = 0;
+    let stored = normSettings();
     const openSettings = (page) => client.send({ type: "openOptions", page });
     const settingsBtn = (page) => ["Mở cài đặt AI", () => {
       openSettings(page);
@@ -2449,10 +2474,19 @@
           id: "rate",
           icon: "clock",
           label: "Tốc độ đọc",
-          value: () => S ? S.cfg.dubRate : readRate,
+          value: () => (S ? S.cfg : stored).dubRate,
           pick: setReadRate,
           options: RATES,
           hint: "Tự động thì giọng nhanh chậm theo hình. Chọn mức chậm thì video có lúc dừng lại chờ đọc xong."
+        },
+        {
+          id: "source",
+          icon: "wave",
+          label: "Nguồn lời thoại",
+          value: () => (S ? S.cfg : stored).dubSource,
+          pick: setSource,
+          options: SOURCES,
+          hint: "Tự chọn: có phụ đề của kênh thì dùng, còn phụ đề YouTube tự tạo thì cho Deepgram nghe thay. Deepgram tốn khoảng 0,3 USD mỗi giờ video."
         },
         { id: "more", icon: "sliders", label: "Cài đặt thuyết minh và phụ đề", run() {
           menu.close();
@@ -2492,6 +2526,7 @@
     }
     let saved = Promise.resolve();
     function save(patch) {
+      stored = { ...stored, ...patch };
       if (S) S.patch(patch);
       saved = client.send({ type: "patchSettings", patch });
     }
@@ -2526,16 +2561,33 @@
     }
     function setReadRate(x) {
       const same = !!S && S.cfg.dubRate === x;
-      readRate = x;
       save({ dubRate: x });
       if (S && !same) S.restart();
+    }
+    async function setSource(x) {
+      if (x !== "youtube") {
+        const d = await client.getState().catch(() => null);
+        if (d && !d.caps.deepgram) {
+          sayFault("Cần key Deepgram để nghe tiếng của video. Nhập key rồi chọn lại nhé.", "dub");
+          return;
+        }
+      }
+      if (x === stored.dubSource) useSource(x);
+      else save({ dubSource: x });
+      paint();
+    }
+    function useSource(source) {
+      if (!S || S.ready && listensTo(source, S.kind) === S.listening) return;
+      const { want } = S;
+      stop();
+      start(want);
     }
     function showCaptions(on) {
       if (on && S.captionsOff()) cc.click();
       S.showCaptions();
       paint();
     }
-    async function start(want) {
+    async function start(want, deaf = "") {
       const v = videoEl(), id = videoId();
       if (!v || !id || S) return;
       const me = S = createSession({
@@ -2551,11 +2603,16 @@
         onPaint: paint,
         onGone: () => stop(),
         onFault: fail,
-        onVoiceFault: voiceFail
+        onVoiceFault: voiceFail,
+        onDeaf(why) {
+          const now = S.want;
+          stop();
+          start(now, why);
+        }
       });
       const still = () => S === me;
       paint();
-      note.say("Đang lấy phụ đề tiếng Anh…");
+      note.say("Đang lấy lời thoại tiếng Anh…");
       let d = null;
       try {
         await saved;
@@ -2572,17 +2629,21 @@
         fail("Cần cấu hình AI để dịch lời thoại.", { settings: "dub" });
         return;
       }
-      const [canSpeak, captions] = await Promise.all([!me.want || me.canSpeak(), loadCaptions(id)]);
+      const canListen = d.caps.deepgram, source = canListen && !deaf ? d.settings.dubSource : "youtube";
+      const [canSpeak, captions] = await Promise.all([!me.want || me.canSpeak(), loadCaptions(id, skipKinds(source))]);
       if (!still()) return;
       if (me.want && !canSpeak && !me.cfg.dubCapVi) {
         me.noVoice();
         return;
       }
-      const t = await readTranscript({ captions, videoId: id, canListen: d.caps.deepgram, send: client.send, confirm: note.confirm, still });
+      const t = await readTranscript({ captions, source, videoId: id, canListen, send: client.send, confirm: note.confirm, still });
       if (!still()) return;
       if (!t) stop();
       else if (t.fault) fail(t.fault, t);
-      else me.begin(t, captions);
+      else {
+        const missed = !t.listen && listensTo(d.settings.dubSource, t.kind);
+        me.begin(t, captions, missed ? `${deaf || "Chưa có key Deepgram."} Đang dùng phụ đề của YouTube.` : "");
+      }
     }
     function stop(captions) {
       if (!S) return;
@@ -2615,7 +2676,7 @@
     }
     function onStorage(c) {
       const cfg = c.settings && normSettings(c.settings.newValue);
-      if (cfg) readRate = cfg.dubRate;
+      if (cfg) stored = cfg;
       if (!S) {
         if (cfg) menu.paint();
         return;
@@ -2626,11 +2687,14 @@
       if (!S.want && !cfg.dubCapVi && normSettings(c.settings.oldValue).dubCapVi) {
         S.patch(cfg);
         end();
-      } else S.configChanged(cfg);
+      } else {
+        S.configChanged(cfg);
+        if (cfg.dubSource !== normSettings(c.settings.oldValue).dubSource) useSource(cfg.dubSource);
+      }
     }
     client.storage.watch(onStorage);
     client.storage.get("settings").then((d) => {
-      readRate = normSettings(d.settings).dubRate;
+      stored = normSettings(d.settings);
       menu.paint();
     }).catch(() => {
     });

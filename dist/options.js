@@ -4,6 +4,7 @@
   var ICONS = {
     speaker: ["M11 5 6 9H2v6h4l5 4V5z", "M15.5 8.5a5 5 0 0 1 0 7", "M19 5a10 10 0 0 1 0 14"],
     mic: ["M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 19v3"],
+    wave: ["M4 10v4", "M8 6v12", "M12 3v18", "M16 7v10", "M20 10v4"],
     stop: ["M7 7h10v10H7z"],
     sparkles: ["M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z", "M19 3v4", "M21 5h-4", "M5 17v4", "M7 19H3"],
     check: ["M20 6 9 17l-5-5"],
@@ -936,6 +937,8 @@ ${prompt}` }] }] };
     // Dịch trang: 'a' = thay chữ gốc bằng tiếng Việt; 'b' = song ngữ
     pageTrMaxBlocks: 300,
     // Dịch trang: trần số khối dịch mỗi lần bật
+    dubSource: "youtube",
+    // Lời thoại lấy từ: 'youtube' = phụ đề của YouTube; 'auto' = phụ đề của kênh, còn lại Deepgram nghe; 'deepgram' = luôn nghe
     dubVoice: "edge-female",
     // Thuyết minh YouTube: 'edge-female' = Hoài My, 'edge-male' = Nam Minh, 'tts' = máy chủ TTS của người dùng
     dubEdgeVoice: "edge-female",
@@ -1007,6 +1010,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     if (!TRANSLATE_STYLES[out.translateStyle]) out.translateStyle = "natural";
     if (!TRANSLATE_TRIGGERS[out.translateTrigger]) out.translateTrigger = "altdblclick";
     if (out.quickSource !== "ai") out.quickSource = "mt";
+    if (out.dubSource !== "auto" && out.dubSource !== "deepgram") out.dubSource = "youtube";
     if (out.dubVoice !== "edge-male" && out.dubVoice !== "tts") out.dubVoice = "edge-female";
     if (out.dubVoice !== "tts") out.dubEdgeVoice = out.dubVoice;
     else if (out.dubEdgeVoice !== "edge-male") out.dubEdgeVoice = "edge-female";
@@ -1702,6 +1706,11 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
   var SLOW_LLM_MS = 6e3;
   var SAMPLE = "Chào bạn, mình sẽ thuyết minh video cho bạn. Năm 2026, các model AI viết code nhanh hơn 30% so với năm ngoái.";
   var NO_VOICE = "Trình duyệt này không có giọng đọc tiếng Việt. Hãy dùng Microsoft Edge, hoặc chọn máy chủ TTS của bạn.";
+  var SOURCE_HELP = {
+    youtube: "Video không có phụ đề tiếng Anh thì Vocab Lock hỏi trước khi cho Deepgram nghe.",
+    auto: "Có phụ đề của kênh thì dùng. Phụ đề YouTube tự tạo, hoặc không có phụ đề, thì Deepgram nghe luôn, không hỏi lại.",
+    deepgram: "Deepgram nghe mọi video bạn bật thuyết minh hoặc phụ đề Việt, kể cả video có phụ đề của kênh."
+  };
   function createVoice(ctx) {
     const { state, findVoice } = ctx;
     const select = $("#dubVoice"), say = (...args) => setMsg($("#dubMsg"), ...args);
@@ -1779,7 +1788,7 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     });
   }
   function createDub(ctx) {
-    const { state } = ctx;
+    const { state, flag } = ctx;
     const llm = createLlmForm(ctx, {
       slot: "dub",
       ids: {
@@ -1801,9 +1810,26 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
       clear: { ask: "Xóa AI riêng (kể cả API key) và quay về dùng AI chính để dịch thuyết minh?", flag: ["Đã xóa AI riêng", "Thuyết minh dùng lại AI chính."] }
     });
     const voice = createVoice(ctx);
-    for (const id of ["dubOrigVolume", "dubRate", "dubMaxRate", "dubCapSize", "dubCapAlign"]) setupSelect("#" + id);
+    const deepgram = createKeyForm(ctx, {
+      prefix: "dubDg",
+      command: "saveDeepgram",
+      keyLabel: "Deepgram API key",
+      extra: () => ({}),
+      checking: "Đang kiểm tra key với Deepgram…",
+      done: "Kết nối thành công.",
+      onSaved: () => flag("success", "Đã kết nối Deepgram")
+    });
+    deepgram.key.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") deepgram.save();
+    });
+    function sourceHelp() {
+      const { dubSource } = state.settings, bare = !state.config.deepgram.set;
+      $("#dubSourceHelp").textContent = bare && dubSource !== "youtube" ? "Chưa có key Deepgram nên vẫn đang dùng phụ đề của YouTube." : SOURCE_HELP[dubSource];
+    }
+    for (const id of ["dubSource", "dubOrigVolume", "dubRate", "dubMaxRate", "dubCapSize", "dubCapAlign"]) setupSelect("#" + id);
     createFontPicker(ctx);
     const fields = bindFields(state, {
+      dubSource: choice("#dubSource"),
       dubOrigVolume: choice("#dubOrigVolume"),
       dubRate: choice("#dubRate"),
       dubMaxRate: choice("#dubMaxRate"),
@@ -1823,12 +1849,15 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
         preview.style(settings);
         preview.show(line2, settings.dubCapVi ? "Phụ đề sẽ trông như thế này." : "");
         voice.onSettings();
+        sourceHelp();
       },
       onConfig() {
-        const { dub, llm: main } = state.config;
+        const { dub, llm: main, deepgram: dg } = state.config;
         llm.fill();
         if (dub.ready) setStatus("#dubAiStatus", "ok", `AI riêng · ${dub.name}`);
         else setStatus("#dubAiStatus", "none", main.ready && `Dùng chung AI chính · ${main.name}`);
+        deepgram.fill(dg);
+        sourceHelp();
         voice.onConfig();
       }
     };

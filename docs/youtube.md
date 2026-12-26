@@ -12,7 +12,7 @@ Xem video tiếng Anh mà nghe giọng Việt đọc đè lên, tiếng gốc nh
 |---|---|
 | Phụ đề tiếng Việt | [Mô hình AI](cau-hinh-ai.md#mô-hình-ai). Trình duyệt nào cũng được |
 | Giọng Việt thuyết minh | Thêm **Microsoft Edge** (có sẵn giọng Việt), hoặc [máy chủ TTS của bạn](#dùng-máy-chủ-tts-của-bạn) nếu dùng Chrome |
-| Video không có phụ đề | Thêm [key Deepgram](cau-hinh-ai.md#deepgram) |
+| Video không có phụ đề, hoặc phụ đề tự tạo sai nhiều | Thêm [key Deepgram](#cho-deepgram-nghe-thay-phụ-đề) |
 
 Chỉ dùng cho video nói tiếng Anh trên `youtube.com`. Chưa hỗ trợ phát trực tiếp, Shorts và video nhúng ở trang khác.
 
@@ -22,7 +22,7 @@ Chỉ dùng cho video nói tiếng Anh trên `youtube.com`. Chưa hỗ trợ ph�
 2. Bấm nút **VI** (hình bong bóng thoại) cạnh nút CC trên thanh điều khiển.
 3. Bật những gì bạn cần. Các công tắc độc lập với nhau.
 
-![Bảng mở từ nút VI: thuyết minh, phụ đề Anh, phụ đề Việt, tốc độ đọc](images/youtube-bang-vi.webp)
+![Bảng mở từ nút VI: thuyết minh, phụ đề Anh, phụ đề Việt, tốc độ đọc, nguồn lời thoại](images/youtube-bang-vi.webp)
 
 | Mục | Mặc định | Tác dụng |
 |---|---|---|
@@ -30,6 +30,7 @@ Chỉ dùng cho video nói tiếng Anh trên `youtube.com`. Chưa hỗ trợ ph�
 | **Phụ đề tiếng Anh** | Bật | Từ đang được nói có gạch chân. Lúc chưa bật thuyết minh hay phụ đề Việt, công tắc này chính là nút CC của YouTube |
 | **Phụ đề tiếng Việt** | Tắt | Nằm dưới dòng tiếng Anh, hoặc đứng một mình nếu tắt tiếng Anh. Không cần bật thuyết minh; khi đó video không bao giờ dừng để chờ dịch |
 | **Tốc độ đọc** | Tự động | Giọng Việt nhanh chậm theo hình. Chọn một mức từ 0,8× tới 2× thì câu nào cũng đọc đúng mức đó. Câu đang đọc đổi theo ngay, video sau vẫn nhớ |
+| **Nguồn lời thoại** | Phụ đề YouTube | Lấy lời từ phụ đề, hay [cho Deepgram nghe](#cho-deepgram-nghe-thay-phụ-đề). Đang xem mà đổi thì chạy tiếp từ chỗ đang xem |
 | **Cài đặt thuyết minh và phụ đề** | | Mở trang cài đặt đầy đủ |
 
 Nút **VI** nhấp nháy khi đang chuẩn bị, tô trắng khi đang chạy. Dòng trạng thái hiện ngay phía trên.
@@ -75,11 +76,22 @@ Chọn giọng **Hoài My** (nữ), **Nam Minh** (nam) hoặc **Máy chủ TTS c
 
 ![Khung xem trước phụ đề cùng các tuỳ chọn phông, vị trí, cỡ chữ](images/youtube-phu-de.webp)
 
-Bật tắt từng dòng, chọn phông trong các phông có trên máy, cỡ chữ, vị trí trái / giữa / phải. Mặc định theo đúng phông và cỡ phụ đề bạn đặt trong YouTube. Tắt nút CC của YouTube thì phụ đề này cũng ẩn.
+Bật tắt từng dòng, chọn phông trong các phông có trên máy, cỡ chữ, vị trí trái / giữa / phải. Mặc định theo đúng phông và cỡ phụ đề bạn đặt trong YouTube. Tắt nút CC của YouTube thì phụ đề này cũng ẩn, trừ khi lời thoại đang lấy từ Deepgram.
 
-## Video không có phụ đề
+## Cho Deepgram nghe thay phụ đề
 
-Hay gặp ở video mới đăng. Khi bạn bật thuyết minh hoặc phụ đề Việt, Vocab Lock hỏi trước. Chọn **Nghe video** thì Deepgram mới nghe tiếng của video, và phụ đề tiếng Anh từ lời nghe được cũng hiện lên.
+Dùng khi video không có phụ đề, hoặc phụ đề YouTube tự tạo sai nhiều. Deepgram nghe tiếng của video, phụ đề tiếng Anh từ lời nghe được cũng hiện lên. Không cần bật nút CC.
+
+1. Vào **Quản lý → Thuyết minh YouTube → Nguồn lời thoại**, dán key Deepgram rồi bấm **Lưu & kiểm tra**.
+2. Chọn nguồn ngay ở đó, hoặc trong bảng của nút **VI**:
+
+| Nguồn | Video có phụ đề của kênh | Chỉ có phụ đề YouTube tự tạo | Không có phụ đề |
+|---|---|---|---|
+| **Phụ đề YouTube** (mặc định) | Phụ đề | Phụ đề | Hỏi trước rồi mới nghe |
+| **Tự chọn** | Phụ đề | Deepgram nghe | Deepgram nghe |
+| **Luôn dùng Deepgram** | Deepgram nghe | Deepgram nghe | Deepgram nghe |
+
+Deepgram không nghe được (hết tiền, sai key, mất mạng) mà video có phụ đề thì Vocab Lock báo lý do rồi dùng phụ đề của YouTube.
 
 - Tốn khoảng **0,3 USD cho mỗi giờ video**, trừ vào tài khoản Deepgram của bạn.
 - Chỉ nghe trước chỗ đang xem 1–2 phút. Dừng video thì ngưng nghe. Tắt tiếng cũng vậy, trừ khi đang bật phụ đề Việt.
@@ -118,6 +130,6 @@ Nên biết trước:
 
 ## Quyền riêng tư
 
-Chỉ khi bạn bật thuyết minh hoặc phụ đề Việt, lời thoại, tên video và tên kênh mới được gửi tới AI bạn đã cấu hình (AI riêng của thuyết minh nếu có). Khi bật thuyết minh, bản dịch được gửi tới Microsoft để tạo giọng, hoặc tới máy chủ TTS của bạn. Tiếng của video chỉ được gửi tới Deepgram sau khi bạn chọn **Nghe video**.
+Chỉ khi bạn bật thuyết minh hoặc phụ đề Việt, lời thoại, tên video và tên kênh mới được gửi tới AI bạn đã cấu hình (AI riêng của thuyết minh nếu có). Khi bật thuyết minh, bản dịch được gửi tới Microsoft để tạo giọng, hoặc tới máy chủ TTS của bạn. Tiếng của video chỉ được gửi tới Deepgram khi bạn đặt nguồn lời thoại là **Tự chọn** hay **Luôn dùng Deepgram**, hoặc bấm **Nghe video** lúc được hỏi.
 
 <sub>Hình video trong trang này: “An Ocean in Motion: NASA's Mesmerizing View of Earth's Underwater Highways”, NASA Goddard.</sub>

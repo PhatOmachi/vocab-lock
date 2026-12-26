@@ -329,7 +329,7 @@
       waiters.add(check);
       check();
     });
-    async function load(videoId) {
+    async function load(videoId, skip) {
       const resp = await waitFor(() => {
         const r = player().getPlayerResponse();
         return r && r.videoDetails && r.videoDetails.videoId === videoId ? r : null;
@@ -348,6 +348,7 @@
       const track = en.find((t) => t.kind !== "asr") || en[0];
       if (!track) return reply({ ...info, status: "no-english", asr: String((list.find((t) => t.kind === "asr") || {}).languageCode || "") });
       const kind = track.kind === "asr" ? "asr" : "manual";
+      if (skip.includes(kind)) return reply({ ...info, status: "skipped", kind });
       const got = () => bodies.get(`${videoId}|${kind}`);
       let cur = null;
       try {
@@ -403,7 +404,7 @@
         return;
       }
       if (!m) return;
-      if (m.cmd === "load" && /^[\w-]{6,20}$/.test(m.videoId)) load(m.videoId).catch(() => reply({ videoId: m.videoId, status: "timeout" }));
+      if (m.cmd === "load" && /^[\w-]{6,20}$/.test(m.videoId)) load(m.videoId, m.skip || []).catch(() => reply({ videoId: m.videoId, status: "timeout" }));
       else if (m.cmd === "restoreCc") restoreCc(m.on);
       else if (m.cmd === "audio") {
         try {

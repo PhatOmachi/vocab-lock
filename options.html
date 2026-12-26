@@ -251,7 +251,7 @@
           <div class="ai-card">
             <div class="head">
               <div class="logo"><span data-icon="mic"></span></div>
-              <div><div class="h3">Deepgram</div><div class="small subtlest">Nhận diện giọng nói: luyện phát âm, trả lời bằng giọng nói, thuyết minh video YouTube không có phụ đề</div></div>
+              <div><div class="h3">Deepgram</div><div class="small subtlest">Nhận diện giọng nói: luyện phát âm, trả lời bằng giọng nói, nghe tiếng video YouTube để thuyết minh</div></div>
               <span class="lz" id="dStatus">Chưa cấu hình</span>
             </div>
             <div class="field">
@@ -338,6 +338,28 @@
             <div class="keyrow">
               <button class="btn primary" id="dubSave" type="button">Lưu &amp; kiểm tra</button>
               <button class="btn subtle" id="dubClear" type="button" hidden>Dùng lại AI chính</button>
+            </div>
+          </div>
+
+          <div class="ai-card">
+            <div class="head">
+              <div class="logo"><span data-icon="wave"></span></div>
+              <div><div class="h3">Nguồn lời thoại</div><div class="small subtlest">Lấy từ phụ đề của YouTube, hoặc cho Deepgram nghe tiếng video khi không có phụ đề hay phụ đề sai nhiều</div></div>
+              <span class="lz" id="dubDgStatus">Chưa cấu hình</span>
+            </div>
+            <div class="field" style="max-width:360px">
+              <label class="flabel" for="dubSource">Lấy lời thoại từ</label>
+              <div class="tf"><select id="dubSource"><option value="youtube">Phụ đề của YouTube (mặc định)</option><option value="auto" data-desc="Giữ phụ đề của kênh, thay phụ đề YouTube tự tạo bằng Deepgram">Tự chọn</option><option value="deepgram" data-desc="Không dùng phụ đề của YouTube">Luôn dùng Deepgram</option></select></div>
+              <div class="helper" id="dubSourceHelp"></div>
+            </div>
+            <div class="field">
+              <label class="flabel" for="dubDgKey">Deepgram API key</label>
+              <div class="keyrow">
+                <div class="tf"><input type="password" id="dubDgKey" placeholder="Deepgram API key" autocomplete="off" spellcheck="false"><button class="ibtn" type="button" data-reveal="dubDgKey" title="Hiện / ẩn key"><span data-icon="eye"></span></button></div>
+                <button class="btn primary" id="dubDgSave" type="button">Lưu &amp; kiểm tra</button>
+              </div>
+              <div class="helper">Dùng chung với key ở <a href="#ai">AI &amp; giọng nói</a>. Tạo key tại <a href="https://console.deepgram.com" target="_blank" rel="noopener">console.deepgram.com</a>. Tốn khoảng 0,3 USD cho mỗi giờ video, trừ vào tài khoản Deepgram của bạn.</div>
+              <div class="imsg" id="dubDgMsg"></div>
             </div>
           </div>
 
@@ -432,7 +454,7 @@
             </div>
           </div>
 
-          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh hoặc phụ đề tiếng Việt, lời thoại và tên video được gửi tới AI dịch ở trên. Riêng thuyết minh thì bản dịch còn được gửi tới Microsoft (hoặc máy chủ TTS của bạn) để tạo giọng. Video không có phụ đề thì cần thêm key Deepgram (nhập ở <a href="#ai">AI &amp; giọng nói</a>): Vocab Lock hỏi trước, bạn đồng ý mới gửi tiếng của video tới Deepgram để nghe, khoảng 0,3 USD cho mỗi giờ video. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
+          <div class="smsg neutral"><span data-icon="info"></span><div>Khi bật thuyết minh hoặc phụ đề tiếng Việt, lời thoại và tên video được gửi tới AI dịch ở trên. Riêng thuyết minh thì bản dịch còn được gửi tới Microsoft (hoặc máy chủ TTS của bạn) để tạo giọng. Tiếng của video chỉ được gửi tới Deepgram khi bạn chọn nguồn lời thoại là “Tự chọn” hay “Luôn dùng Deepgram”, hoặc bấm “Nghe video” lúc được hỏi. Lời đã nghe và bản dịch của 10 video gần nhất được lưu trên máy nên xem lại không tốn thêm.</div></div>
         </div>
       </section>
 
