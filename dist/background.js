@@ -863,7 +863,7 @@ ${prompt}` }] }] };
       const by = await listener.id();
       return { ok: true, by, regions: await dubStore.heard(m.videoId, by) };
     },
-    dubHeardSave: async (m) => ({ ok: await dubStore.saveHeard(m.videoId, m.regions, m.by) }),
+    dubHeardSave: async (m) => ({ ok: await dubStore.saveHeard(m.videoId, m.regions, m.by, !!m.short) }),
     dubTts: (m) => tts.line(m.text, m.fresh)
   });
 
@@ -1377,7 +1377,8 @@ ${prompt}` }] }] };
   });
 
   // src/core/dub/dub-store.js
-  var DUB_KEEP = 10;
+  var LISTS = { long: "dubIndex", short: "dubShorts" };
+  var KEEP = { long: 10, short: 3 };
   var isVideoId = (id) => /^[\w-]{6,20}$/.test(id);
   function createDubStore(storage2) {
     const mem = /* @__PURE__ */ new Map();
@@ -1395,24 +1396,25 @@ ${prompt}` }] }] };
       while (mem.size > 3) mem.delete(mem.keys().next().value);
       return e;
     }
-    const write = (videoId, key, value) => serial(async () => {
-      const { dubIndex = [] } = await storage2.get("dubIndex");
-      let index = [videoId, ...(Array.isArray(dubIndex) ? dubIndex : []).filter((x) => x !== videoId)];
+    const write = (videoId, short, key, value) => serial(async () => {
+      const got = await storage2.get(Object.values(LISTS));
+      const old = (kind) => (Array.isArray(got[LISTS[kind]]) ? got[LISTS[kind]] : []).filter((x) => x !== videoId);
+      const lists = { long: old("long"), short: old("short") };
+      lists[short ? "short" : "long"].unshift(videoId);
       const put = async (keep) => {
-        const drop = index.slice(keep);
-        index = index.slice(0, keep);
+        const drop = Object.keys(LISTS).flatMap((kind) => lists[kind].splice(keep[kind]));
         if (drop.length) await storage2.remove(drop.flatMap((x) => [`dub:${x}`, `dubw:${x}`]));
-        await storage2.set({ [key]: value(), dubIndex: index });
+        await storage2.set({ [key]: value(), [LISTS.long]: lists.long, [LISTS.short]: lists.short });
       };
       try {
-        await put(DUB_KEEP);
+        await put(KEEP);
       } catch (err) {
-        await put(2);
+        await put(short ? { ...KEEP, short: 1 } : { long: 2, short: 0 });
       }
     }).catch((err) => console.warn("[VL] Không lưu được dữ liệu thuyết minh:", err && err.message));
     return {
       open,
-      save: (videoId, e) => write(videoId, `dub:${videoId}`, () => {
+      save: (videoId, e, short = false) => write(videoId, short, `dub:${videoId}`, () => {
         e.at = Date.now();
         return e;
       }),
@@ -1423,9 +1425,9 @@ ${prompt}` }] }] };
         if (Array.isArray(r)) r = { by: "deepgram", regions: r };
         return r && r.by === by && Array.isArray(r.regions) ? r.regions : [];
       },
-      async saveHeard(videoId, regions, by = "deepgram") {
+      async saveHeard(videoId, regions, by = "deepgram", short = false) {
         if (!isVideoId(videoId) || !Array.isArray(regions) || !regions.length) return false;
-        await write(videoId, `dubw:${videoId}`, () => ({ by: String(by), regions: regions.slice(0, 200) }));
+        await write(videoId, short, `dubw:${videoId}`, () => ({ by: String(by), regions: regions.slice(0, 200) }));
         return true;
       }
     };
@@ -1607,7 +1609,7 @@ Lines: ${JSON.stringify(lines.map(({ id, max, en }) => ({ id, max, en })))}`;
       if (t.length === had) throw new AppError("parse", `${llmName(cfg)} trả lời sai định dạng nên chưa dịch được.`);
       return { ok: true, t, missing: [...left.keys()] };
     } finally {
-      if (Object.keys(entry.t).length) store.save(videoId, entry);
+      if (Object.keys(entry.t).length) store.save(videoId, entry, !!m.short);
     }
   };
 

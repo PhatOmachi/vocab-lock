@@ -7,6 +7,6 @@ export const dubCommands = ({ translateDub, dubStore, listener, tts }) => ({
     const by = await listener.id();
     return { ok: true, by, regions: await dubStore.heard(m.videoId, by) };
   },
-  dubHeardSave: async (m) => ({ ok: await dubStore.saveHeard(m.videoId, m.regions, m.by) }),
+  dubHeardSave: async (m) => ({ ok: await dubStore.saveHeard(m.videoId, m.regions, m.by, !!m.short) }),
   dubTts: (m) => tts.line(m.text, m.fresh)
 });

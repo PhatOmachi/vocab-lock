@@ -6,12 +6,13 @@
 import { makeTrack } from '../../core/dub/audio.js';
 import { bufToB64 } from '../../core/util/bytes.js';
 import { HOOK } from './hook-client.js';
+import { player, videoEl as video } from './page.js';
 
 export function installHook() {
   const MAX = 5e6;
   const bodies = new Map(); // "videoId|kind" -> { lang, kind, body } — chỉ tiếng Anh, giữ 6 bản gần nhất
   const waiters = new Set();
-  let prev = null;          // trạng thái CC trước khi bật thuyết minh: { videoId, on, track }
+  let prev = null;          // trạng thái CC trước khi bật thuyết minh: { videoId, p: trình phát, on, track }
 
   const store = (url, xhr) => {
     const u = new URL(url, location.href);
@@ -81,7 +82,6 @@ export function installHook() {
       return r;
     };
   }
-  const video = () => document.querySelector('#movie_player video');
 
   /** Trả đoạn tiếng liền mạch từ mốc from (ms) mà trình phát đã nạp */
   function audio(m) {
@@ -93,7 +93,6 @@ export function installHook() {
     document.dispatchEvent(new CustomEvent(HOOK.audio, { detail: JSON.stringify(out) }));
   }
 
-  const player = () => document.getElementById('movie_player');
   const reply = (o) => document.dispatchEvent(new CustomEvent(HOOK.data, { detail: JSON.stringify(o) }));
   const waitFor = (test, ms) => new Promise((resolve) => {
     const done = (v) => { waiters.delete(check); clearInterval(timer); clearTimeout(end); resolve(v); };
@@ -127,7 +126,7 @@ export function installHook() {
     let cur = null;
     try { cur = p.getOption('captions', 'track'); } catch (e) { /* mô-đun phụ đề chưa nạp */ }
     if (!prev || prev.videoId !== videoId) {
-      prev = { videoId, on: !!(p.isSubtitlesOn && p.isSubtitlesOn()), track: cur && cur.languageCode ? cur : null };
+      prev = { videoId, p, on: !!(p.isSubtitlesOn && p.isSubtitlesOn()), track: cur && cur.languageCode ? cur : null };
     }
     const show = () => {
       try { p.loadModule('captions'); } catch (e) { /* bỏ qua */ }
@@ -148,14 +147,22 @@ export function installHook() {
 
   /** on: người xem muốn phụ đề của YouTube bật hay tắt; bỏ trống thì trả về như trước khi mình đụng vào */
   function restoreCc(on) {
-    const p = player(), was = prev;
+    const was = prev;
     prev = null;
-    if (!p || !was) return;
+    if (!was) return;
+    const { p } = was; // trang có thể vừa đổi giữa Shorts và trang xem
     try {
       const now = !!(p.isSubtitlesOn && p.isSubtitlesOn()), want = typeof on === 'boolean' ? on : was.on;
       if (want !== now) p.toggleSubtitles();
       if (want && was.track) p.setOption('captions', 'track', was.track);
     } catch (e) { /* bỏ qua */ }
+  }
+
+  /** Bật / tắt theo ý người xem (bỏ trống thì để nguyên), rồi báo lại trạng thái */
+  function captions(on) {
+    const p = player(), isOn = () => !!(p && p.isSubtitlesOn && p.isSubtitlesOn());
+    if (typeof on === 'boolean' && p && on !== isOn()) p.toggleSubtitles();
+    document.dispatchEvent(new CustomEvent(HOOK.cc, { detail: JSON.stringify({ on: isOn() }) }));
   }
 
   document.addEventListener(HOOK.cmd, (e) => {
@@ -164,6 +171,7 @@ export function installHook() {
     if (!m) return;
     if (m.cmd === 'load' && /^[\w-]{6,20}$/.test(m.videoId)) load(m.videoId, m.skip || []).catch(() => reply({ videoId: m.videoId, status: 'timeout' }));
     else if (m.cmd === 'restoreCc') restoreCc(m.on);
+    else if (m.cmd === 'cc') { try { captions(m.on); } catch (err) { /* bên hỏi tự hết giờ */ } }
     else if (m.cmd === 'audio') { try { audio(m); } catch (err) { /* bên hỏi tự hết giờ */ } }
   });
 }

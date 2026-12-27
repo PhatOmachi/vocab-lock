@@ -2,7 +2,8 @@
 
 import { createQueue } from '../util/queue.js';
 
-const DUB_KEEP = 10; // số video được giữ
+const LISTS = { long: 'dubIndex', short: 'dubShorts' }; // hai danh sách mã video, mới nhất đứng đầu
+const KEEP = { long: 10, short: 3 };                   // Shorts giữ ít cho đỡ tốn chỗ, và không đẩy bản dịch của video dài ra
 
 export const isVideoId = (id) => /^[\w-]{6,20}$/.test(id);
 
@@ -26,22 +27,26 @@ export function createDubStore(storage) {
     return e;
   }
 
-  /** Ghi dữ liệu của một video, chỉ giữ DUB_KEEP video gần nhất. Lỗi ghi (đầy bộ nhớ) thì xoá bản cũ rồi thử lại 1 lần. */
-  const write = (videoId, key, value) => serial(async () => {
-    const { dubIndex = [] } = await storage.get('dubIndex');
-    let index = [videoId, ...(Array.isArray(dubIndex) ? dubIndex : []).filter((x) => x !== videoId)];
+  /**
+   * Ghi dữ liệu của một video rồi bỏ các video cũ nhất cùng loại (Shorts hay không). Lỗi ghi (đầy bộ nhớ) thì xoá bớt rồi thử lại 1 lần:
+   * video dài cần chỗ thì bỏ hết Shorts, còn Shorts thì không đụng tới video dài.
+   */
+  const write = (videoId, short, key, value) => serial(async () => {
+    const got = await storage.get(Object.values(LISTS));
+    const old = (kind) => (Array.isArray(got[LISTS[kind]]) ? got[LISTS[kind]] : []).filter((x) => x !== videoId);
+    const lists = { long: old('long'), short: old('short') };
+    lists[short ? 'short' : 'long'].unshift(videoId);
     const put = async (keep) => {
-      const drop = index.slice(keep);
-      index = index.slice(0, keep);
+      const drop = Object.keys(LISTS).flatMap((kind) => lists[kind].splice(keep[kind]));
       if (drop.length) await storage.remove(drop.flatMap((x) => [`dub:${x}`, `dubw:${x}`]));
-      await storage.set({ [key]: value(), dubIndex: index });
+      await storage.set({ [key]: value(), [LISTS.long]: lists.long, [LISTS.short]: lists.short });
     };
-    try { await put(DUB_KEEP); } catch (err) { await put(2); }
+    try { await put(KEEP); } catch (err) { await put(short ? { ...KEEP, short: 1 } : { long: 2, short: 0 }); }
   }).catch((err) => console.warn('[VL] Không lưu được dữ liệu thuyết minh:', err && err.message));
 
   return {
     open,
-    save: (videoId, e) => write(videoId, `dub:${videoId}`, () => { e.at = Date.now(); return e; }),
+    save: (videoId, e, short = false) => write(videoId, short, `dub:${videoId}`, () => { e.at = Date.now(); return e; }),
 
     /** Lời đã nghe: [[từ ms, tới ms, [[s, d, en]...]]...]. by: ai nghe (listener.id()); lời của bên khác nghe thì coi như chưa có */
     async heard(videoId, by) {
@@ -50,9 +55,9 @@ export function createDubStore(storage) {
       if (Array.isArray(r)) r = { by: 'deepgram', regions: r }; // bản lưu tới v2.21
       return r && r.by === by && Array.isArray(r.regions) ? r.regions : [];
     },
-    async saveHeard(videoId, regions, by = 'deepgram') {
+    async saveHeard(videoId, regions, by = 'deepgram', short = false) {
       if (!isVideoId(videoId) || !Array.isArray(regions) || !regions.length) return false;
-      await write(videoId, `dubw:${videoId}`, () => ({ by: String(by), regions: regions.slice(0, 200) }));
+      await write(videoId, short, `dubw:${videoId}`, () => ({ by: String(by), regions: regions.slice(0, 200) }));
       return true;
     }
   };

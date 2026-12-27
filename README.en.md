@@ -22,7 +22,7 @@
 - **Quick translation.** **Alt + W** shows a short meaning and works without any setup. **Alt + Q** gives a full AI explanation based on the sentence you are reading.
 - **Translate text in images.** **Alt + A**, then drag a box. The Vietnamese text replaces the original in place.
 - **Translate the main content of a page**, either replacing the English or side by side, with a grammar breakdown for each sentence.
-- **YouTube voice-over and bilingual captions.** The **VI** button on the player adds a Vietnamese voice and captions. Hover over a caption word to pause and look it up.
+- **YouTube voice-over and bilingual captions.** The **VI** button on the player (or in the right-hand column on Shorts) adds a Vietnamese voice and captions. Hover over a caption word to pause and look it up.
 
 ![A YouTube video with English and Vietnamese captions](docs/images/youtube-song-ngu.webp)
 

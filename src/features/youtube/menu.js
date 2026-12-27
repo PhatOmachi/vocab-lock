@@ -3,6 +3,7 @@
 
 import { icon } from '../../ui/icon.js';
 import menuCss from './menu.css';
+import { coveredBottom, coveredTop } from './page.js';
 
 // Bảng còn mở thì thanh điều khiển ở lại, như khi mở bảng của YouTube
 const PAGE_CSS = '#movie_player[data-vl-menu]{cursor:auto!important}#movie_player[data-vl-menu] .ytp-chrome-bottom{opacity:1!important}';
@@ -105,9 +106,9 @@ export function createMenu({ rows, onSize = () => {} }) {
   function open(player, by, focus) {
     if (opener) return;
     opener = by;
-    const bar = player.querySelector('.ytp-chrome-bottom'), low = ((bar && bar.offsetHeight) || 48) + 3;
+    const low = coveredBottom() + 3;
     menu.style.bottom = `${low}px`;
-    menu.style.maxHeight = `calc(100% - ${low + 12}px)`;
+    menu.style.maxHeight = `calc(100% - ${low + coveredTop()}px)`;
     if (host.parentNode !== player) player.append(host);
     if (!pageStyle.isConnected) document.head.append(pageStyle);
     player.setAttribute('data-vl-menu', '');

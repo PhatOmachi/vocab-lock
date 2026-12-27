@@ -14,11 +14,11 @@ const EDGE = 30;       // sai số khi so mốc
 
 /**
  * fetchAudio(videoId, từ, tới): phần tiếng trình phát đã nạp (hook-client.js)
- * v: thẻ video; saved: các vùng đã nghe lần trước [[a, b, [[s, d, en, [mốc từng từ, tính từ s]]...]]...]
+ * short: là Shorts; v: thẻ video; saved: các vùng đã nghe lần trước [[a, b, [[s, d, en, [mốc từng từ, tính từ s]]...]]...]
  * by: ai nghe, ghi kèm phần lưu lại (lệnh 'dubHeard')
  * onUnits(units): danh sách đoạn thay đổi; onFail(code, error): không nghe tiếp được
  */
-export function createEar({ send, fetchAudio, videoId, v, by, saved = [], onUnits, onFail }) {
+export function createEar({ send, fetchAudio, videoId, short = false, v, by, saved = [], onUnits, onFail }) {
   let ids = 0, busy = false, dead = false, english = false, fails = 0, waitUntil = 0, dryAt = 0, saveTimer = 0;
   // Mỗi vùng: đã nghe liền mạch từ a tới b; tail là lời chưa trọn câu ở cuối vùng
   const regions = [];
@@ -60,7 +60,7 @@ export function createEar({ send, fetchAudio, videoId, v, by, saved = [], onUnit
     clearTimeout(saveTimer);
     saveTimer = 0;
     const out = regions.map((r) => [Math.round(r.a), Math.round(r.tail.length ? r.tail[0].s : r.b), r.units.map((u) => [u.s, Math.round(u.d * 100) / 100, u.en, ...(u.w ? [u.w.map((x) => x - u.s)] : [])])]).filter((r) => r[1] > r[0]);
-    send({ type: 'dubHeardSave', videoId, by, regions: out });
+    send({ type: 'dubHeardSave', videoId, short, by, regions: out });
   }
 
   async function decode(b64) {

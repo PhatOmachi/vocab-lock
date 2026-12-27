@@ -1,7 +1,7 @@
 /* Dòng trạng thái phía trên nút VI */
 
 import { h } from '../../ui/dom.js';
-import { player } from './page.js';
+import { coveredBottom, player } from './page.js';
 
 const HOST = 'position:absolute;right:16px;bottom:136px;z-index:60;display:none;max-width:min(420px,80%)';
 const BOX = 'font:500 14px/1.45 Roboto,Arial,sans-serif;color:#fff;background:rgba(33,33,33,.96);border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:9px 13px;display:flex;gap:12px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.35)';
@@ -23,7 +23,7 @@ export function createNote({ clear }) {
 
   const note = {
     get text() { return text; },
-    place() { if (host) host.style.bottom = `${Math.max(136, clear())}px`; },
+    place() { if (host) host.style.bottom = `${Math.max(136, coveredBottom() + 16, clear())}px`; },
     hide() { note.say(''); },
     /** text rỗng = ẩn. ms: tự ẩn sau ngần ấy. buttons: [[nhãn, hàm]] */
     say(next, { ms = 0, buttons = [] } = {}) {

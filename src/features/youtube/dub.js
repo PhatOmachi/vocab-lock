@@ -3,10 +3,10 @@
    Video không có phụ đề, hoặc người dùng chọn nghe (dubSource, dubEar), thì ear.js nghe tiếng video rồi thêm dần đoạn đọc. */
 
 import { normSettings } from '../../core/settings/defaults.js';
-import { loadCaptions } from './hook-client.js';
+import { loadCaptions, nativeCaptions } from './hook-client.js';
 import { createMenu } from './menu.js';
 import { createNote } from './note.js';
-import { cc, closeSettingsMenu, controlSlot, player, videoEl, videoId } from './page.js';
+import { cc, closeSettingsMenu, controlSlot, isShorts, player, videoEl, videoId } from './page.js';
 import { createPlayerButton } from './player-button.js';
 import { createSession } from './session.js';
 import { EARS, listensTo, readTranscript, skipKinds, sourceHint, sourceOf, sourceOptions, sourcePatch } from './transcript.js';
@@ -18,6 +18,7 @@ export function createDub({ client, dictionary, findVoice }) {
   let S = null;              // phiên đang chạy
   let stored = normSettings();  // cài đặt đã lưu, để bảng hiện đúng cả khi chưa có phiên nào
   let caps = {};             // tính năng AI nào đã cấu hình
+  let shortsCc = false;      // Shorts không có nút CC nên phải hỏi trình phát xem phụ đề của YouTube đang bật hay tắt
   const cfgNow = () => (S ? S.cfg : stored);
 
   /* ---------- nút, bảng công tắc, dòng trạng thái ---------- */
@@ -31,8 +32,8 @@ export function createDub({ client, dictionary, findVoice }) {
   const menu = createMenu({
     rows: [
       { id: 'voice', icon: 'mic', label: 'Thuyết minh tiếng Việt', on: () => !!S && S.want, run: setVoice },
-      // Chưa chạy gì thì phụ đề tiếng Anh trên màn hình là của chính YouTube, công tắc này đi theo nút CC
-      { id: 'en', text: 'EN', label: 'Phụ đề tiếng Anh', on: () => (S ? S.cfg.dubCapEn && !S.captionsOff() : cc.on), run: setEn },
+      // Chưa chạy gì thì phụ đề tiếng Anh trên màn hình là của chính YouTube, công tắc này đi theo nó
+      { id: 'en', text: 'EN', label: 'Phụ đề tiếng Anh', on: () => (S ? S.cfg.dubCapEn && !S.captionsOff() : isShorts() ? shortsCc : cc.on), run: setEn },
       { id: 'vi', text: 'VI', label: 'Phụ đề tiếng Việt', on: () => !!S && S.cfg.dubCapVi && !S.captionsOff(), run: setVi },
       { id: 'rate', icon: 'clock', label: 'Tốc độ đọc', value: () => cfgNow().dubRate, pick: setReadRate, options: () => RATES,
         hint: () => 'Tự động thì giọng nhanh chậm theo hình. Chọn mức chậm thì video có lúc dừng lại chờ đọc xong.' },
@@ -49,6 +50,7 @@ export function createDub({ client, dictionary, findVoice }) {
       if (menu.isOpen) { menu.close(); return; }
       closeSettingsMenu(); // hai bảng nằm cùng chỗ
       menu.open(player(), button.el, byKey);
+      if (isShorts()) setShortsCc();
     }
   });
 
@@ -60,10 +62,10 @@ export function createDub({ client, dictionary, findVoice }) {
 
   const watchCc = new MutationObserver(paint);
   function attachButton() {
-    if (!client.isAlive() || !videoId() || button.el.isConnected) return;
+    if (!client.isAlive() || !videoId()) return;
     const slot = controlSlot();
-    if (!slot) return;
-    slot.bar.insertBefore(button.el, slot.before);
+    if (!slot || button.isIn(slot)) return;
+    button.put(slot);
     watchCc.disconnect();
     if (cc.el) watchCc.observe(cc.el, { attributes: true, attributeFilter: ['aria-pressed'] });
     paint();
@@ -79,22 +81,32 @@ export function createDub({ client, dictionary, findVoice }) {
     saved = client.send({ type: 'patchSettings', patch });
   }
 
+  /** Khung Shorts nhỏ, bảng che gần hết hình: vừa bật xong thì đóng bảng */
+  const clearView = () => { if (isShorts()) menu.close(); };
+
   function setVoice(on) {
+    if (on) clearView();
     if (!S) { if (on) start(true); return; }
     if (on) S.voiceOn();
     else if (S.cfg.dubCapVi) S.voiceOff();
     else end();
   }
 
+  /** Bỏ trống thì chỉ xem đang bật hay tắt */
+  const setShortsCc = (on) => nativeCaptions(on).then((now) => { shortsCc = now; menu.paint(); return now; });
+  const noCaptions = () => note.say('Video này không có phụ đề của YouTube.', { ms: 4000 });
+
   function setEn(on) {
     save({ dubCapEn: on });
     if (S) { showCaptions(on); return; }
+    if (isShorts()) { setShortsCc(on).then((now) => { if (on && !now && !S) noCaptions(); }); return; }
     if (cc.on !== on) cc.click();
-    if (on) setTimeout(() => { if (!S && !cc.on) note.say('Video này không có phụ đề của YouTube.', { ms: 4000 }); }, 700);
+    if (on) setTimeout(() => { if (!S && !cc.on) noCaptions(); }, 700);
   }
 
   function setVi(on) {
     save({ dubCapVi: on });
+    if (on) clearView();
     if (!S) { if (on) start(false); return; }
     if (!on && !S.want) end();
     else showCaptions(on);
@@ -137,7 +149,7 @@ export function createDub({ client, dictionary, findVoice }) {
     const v = videoEl(), id = videoId();
     if (!v || !id || S) return;
     const me = S = createSession({
-      v, id, want, cfg: normSettings({ dubCapVi: !want }), client, note, settingsBtn, dictionary, findVoice,
+      v, id, want, short: isShorts(), cfg: normSettings({ dubCapVi: !want }), client, note, settingsBtn, dictionary, findVoice,
       onPaint: paint, onGone: () => stop(), onFault: fail, onVoiceFault: voiceFail,
       onDeaf(why) { const now = S.want; stop(); start(now, why); }
     });
@@ -221,5 +233,5 @@ export function createDub({ client, dictionary, findVoice }) {
   document.addEventListener('yt-navigate-finish', () => { if (S && videoId() !== S.id) stop(); attachButton(); });
   window.addEventListener('pagehide', () => stop());
   attachButton();
-  setInterval(() => { if (!document.hidden) attachButton(); }, 1500); // YouTube dựng lại thanh điều khiển thì gắn lại nút
+  setInterval(() => { if (!document.hidden) attachButton(); }, 1500); // YouTube dựng lại chỗ đặt nút thì gắn lại
 }

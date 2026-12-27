@@ -2,9 +2,10 @@
    Gạch chân từ đang nói, đổi được phông / cỡ / vị trí, báo khi chuột vào một từ hay kéo chọn một cụm từ. Trang cài đặt dùng lại để xem trước. */
 
 import captionCss from './caption.css';
+import { coveredBottom, isShorts } from './page.js';
 
 const YT_FONT = '"YouTube Noto", Roboto, "Segoe UI", Arial, sans-serif';
-const YT_RATIO = 1 / 22.5; // cỡ chữ 100% của YouTube so với chiều cao trình phát (đo trên trang thật)
+const YT_RATIO = 1 / 22.5; // cỡ chữ 100% của YouTube so với cạnh ngắn của trình phát (đo trên trang thật)
 
 /**
  * player: phần tử chứa (đã có position). onWord(el): chuột vừa vào một từ; onLeave(): vừa rời từ.
@@ -34,12 +35,15 @@ export function createCaption({ player, onWord = () => {}, onLeave = () => {}, o
   let line = null, sub = '', words = [], gaps = [], on = -1, over = null, drag = null, px = 0, bottom = 0;
   let ytRatio = YT_RATIO, ytFont = YT_FONT;
 
+  /** Cạnh ngắn của khung hình: trang xem là chiều cao, Shorts là chiều rộng */
+  const side = () => Math.min(player.clientHeight, player.clientWidth);
+
   /** Người xem có thể đã chỉnh phông / cỡ phụ đề trong YouTube: lấy đó làm mức mặc định */
   function followYouTube() {
     const seg = player.querySelector('.ytp-caption-segment');
-    if (!seg || !player.clientHeight) return;
+    if (!seg || !side()) return;
     const st = getComputedStyle(seg), size = parseFloat(st.fontSize);
-    if (size > 4) ytRatio = Math.min(0.2, size / player.clientHeight);
+    if (size > 4) ytRatio = Math.min(0.2, size / side());
     if (st.fontFamily) ytFont = st.fontFamily;
   }
 
@@ -62,9 +66,9 @@ export function createCaption({ player, onWord = () => {}, onLeave = () => {}, o
   function layout() {
     reveal();
     if (!height) followYouTube();
-    const H = height || player.clientHeight, bar = player.querySelector('.ytp-chrome-bottom');
-    px = Math.max(11, H * ytRatio * (cfg.size / 100));
-    bottom = height ? 18 : ((bar && bar.offsetHeight) || 48) + 24; // luôn chừa chỗ cho thanh điều khiển để chữ không nhảy dưới con trỏ
+    px = Math.max(!height && isShorts() ? 14 : 11, // khung Shorts hẹp, tính theo tỉ lệ thì chữ quá nhỏ
+      (height || side()) * ytRatio * (cfg.size / 100));
+    bottom = height ? 18 : coveredBottom() + 24; // luôn chừa chỗ cho thanh điều khiển để chữ không nhảy dưới con trỏ
     row.dataset.align = cfg.align;
     row.style.bottom = `${bottom}px`;
     box.style.fontSize = `${px.toFixed(1)}px`;

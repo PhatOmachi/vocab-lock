@@ -98,7 +98,7 @@ Xem thêm: [Dịch từ, câu, ảnh và trang web](docs/dich.md)
 
 ### Thuyết minh và phụ đề tiếng Việt cho YouTube
 
-Bấm nút **VI** cạnh nút CC: giọng Việt đọc đè lên tiếng gốc, phụ đề song ngữ có gạch chân từ đang nói. Rê chuột vào một từ thì video dừng và hiện nghĩa.
+Bấm nút **VI** cạnh nút CC: giọng Việt đọc đè lên tiếng gốc, phụ đề song ngữ có gạch chân từ đang nói. Rê chuột vào một từ thì video dừng và hiện nghĩa. Shorts cũng dùng được, nút **VI** nằm ở cột bên phải.
 
 ![Video YouTube với phụ đề tiếng Anh và tiếng Việt](docs/images/youtube-song-ngu.webp)
 

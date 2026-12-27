@@ -76,7 +76,7 @@ const makeCtx = () => {
 };
 
 /** Mở cổng, gửi 1 lô, trả { parts, result }. cut = ngắt sau khi nhận chừng ấy dòng */
-const ask = (items, { videoId = 'video00001', cut = 0, prev = [] } = {}) => new Promise((resolve) => {
+const ask = (items, { videoId = 'video00001', cut = 0, prev = [], short } = {}) => new Promise((resolve) => {
   const parts = [], msg = [], dis = [];
   const port = {
     name: 'vl-ai-stream', sender: { tab: { id: 1 } },
@@ -87,7 +87,7 @@ const ask = (items, { videoId = 'video00001', cut = 0, prev = [] } = {}) => new 
     }
   };
   onConnect(port);
-  msg.forEach((f) => f({ type: 'aiDubBatch', videoId, title: 'T', channel: 'C', prev, items }, port));
+  msg.forEach((f) => f({ type: 'aiDubBatch', videoId, short, title: 'T', channel: 'C', prev, items }, port));
 });
 const L = (id, en = `line ${id}`) => ({ id, en, max: 60 });
 const idsIn = (p) => JSON.parse(p.slice(p.lastIndexOf('Lines: ') + 7)).map((x) => x.id);
@@ -260,6 +260,27 @@ const viOf = (r) => Object.fromEntries(r.result.t.map((x) => [x.id, x.vi]));
   store.settings = { ...store.settings, dubEar: 'deepgram' }; assert.equal((await msg({ type: 'dubHeard', videoId: 'sttvideo01' })).regions.length, 0); assert.equal((await msg({ type: 'dubHeard', videoId: 'oldvideo01' })).regions.length, 1, 'bản lưu cũ vẫn dùng được với Deepgram');
   await msg({ type: 'clearStt' }); k = await msg({ type: 'getCaps' }); assert.deepEqual([k.stt, k.deepgram], [false, true]);
   console.log('ok 16 máy chủ nghe riêng: lưu sau khi nghe thử, ghép mảnh từ, không tự chuyển sang Deepgram, lời lưu tách theo bên nghe');
+
+  // 17: Shorts lưu riêng, chỉ 3 clip gần nhất
+  reply = (p) => ({ chunks: [rows(idsIn(p))] }); store.secrets.llm = { preset: 'custom', format: 'openai', baseUrl: 'https://x.example/v1', apiKey: 'k', model: 'm1' };
+  for (const x of Object.keys(store)) if (/^dubw?:|^dub(Index|Shorts)$/.test(x)) delete store[x];
+  makeCtx();
+  const has = () => Object.keys(store).filter((x) => /^dubw?:/.test(x)).sort(), S = (i) => ask([L(1)], { videoId: `shortclip${i}`, short: true });
+  for (const i of [1, 2]) await ask([L(1)], { videoId: `longvideo${i}` });
+  await msg({ type: 'dubHeardSave', videoId: 'longvideo1', by: 'deepgram', regions: reg });
+  for (const i of [1, 2, 3]) await S(i);
+  await msg({ type: 'dubHeardSave', videoId: 'shortclip1', short: true, by: 'deepgram', regions: reg }); await wait(20); // xem lại clip 1: thành mới nhất
+  assert.deepEqual(store.dubShorts, ['shortclip1', 'shortclip3', 'shortclip2']);
+  await S(4); await wait(20);
+  const kept3 = ['dub:shortclip1', 'dub:shortclip3', 'dub:shortclip4', 'dubw:shortclip1'];
+  assert.deepEqual(has(), [...['dub:longvideo1', 'dub:longvideo2'], ...kept3.slice(0, 3), 'dubw:longvideo1', 'dubw:shortclip1'], 'clip thứ 4 đẩy clip cũ nhất ra');
+  for (const i of [5, 6, 7, 8]) await S(i); await wait(20);
+  assert.deepEqual(has(), ['dub:longvideo1', 'dub:longvideo2', 'dub:shortclip6', 'dub:shortclip7', 'dub:shortclip8', 'dubw:longvideo1'], 'cuốn chiếu; lời đã nghe của clip cũ cũng xoá; video dài còn nguyên');
+  n = prompts.length; await S(8); assert.equal(prompts.length, n, 'clip còn giữ thì không gọi AI lại');
+  await ask([L(2)], { videoId: 'shortclip8' }); await wait(20); assert.deepEqual([store.dubIndex[0], store.dubShorts.includes('shortclip8')], ['shortclip8', false], 'mở cùng clip ở trang xem: chỉ nằm một danh sách');
+  failSet = 1; await S(9); await wait(20); assert.deepEqual(store.dubShorts, ['shortclip9']); assert.equal(store.dubIndex.length, 3, 'hết chỗ khi lưu Shorts: không xoá video dài');
+  failSet = 1; await ask([L(1)], { videoId: 'longvideo3' }); await wait(20); assert.deepEqual([store.dubShorts, store.dubIndex.length], [[], 2], 'hết chỗ khi lưu video dài: bỏ Shorts trước'); assert.ok(store['dub:longvideo3']);
+  console.log('ok 17 Shorts: giữ 3 clip cuốn chiếu, tách khỏi 10 video dài');
   console.log('DUB SMOKE PASSED');
   process.exit(0);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

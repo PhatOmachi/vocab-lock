@@ -201,7 +201,14 @@
   }
 
   // src/features/youtube/hook-client.js
-  var HOOK = { cmd: "vl-dub-cmd", data: "vl-dub-data", audio: "vl-dub-audio" };
+  var HOOK = { cmd: "vl-dub-cmd", data: "vl-dub-data", audio: "vl-dub-audio", cc: "vl-dub-cc" };
+
+  // src/features/youtube/page.js
+  var $ = (sel) => document.querySelector(sel);
+  var isShorts = () => location.pathname.startsWith("/shorts/");
+  var playerId = () => isShorts() ? "shorts-player" : "movie_player";
+  var player = () => document.getElementById(playerId());
+  var videoEl = () => $(`#${playerId()} video`);
 
   // src/features/youtube/hook.js
   function installHook() {
@@ -272,7 +279,7 @@
         }
         const r = append.apply(this, arguments);
         if (one) try {
-          const v = video();
+          const v = videoEl();
           one.track.push(copy, offset, v ? v.currentTime * 1e3 : 0);
         } catch (e) {
           one.track.cut();
@@ -297,16 +304,14 @@
         return r;
       };
     }
-    const video = () => document.querySelector("#movie_player video");
     function audio(m) {
-      const v = video();
+      const v = videoEl();
       const one = v && [...tracks].reverse().find((x) => x.ms.readyState !== "closed" && Math.abs(x.ms.duration - v.duration) < 1);
       const got = one && one.track.pick(Number(m.from), Number(m.to));
       const out = { videoId: m.videoId, n: m.n, status: got ? "ok" : "none", seen: !!one };
       if (got) Object.assign(out, { t0: got.t0, t1: got.t1, stop: got.stop, b64: bufToB64(got.data) });
       document.dispatchEvent(new CustomEvent(HOOK.audio, { detail: JSON.stringify(out) }));
     }
-    const player = () => document.getElementById("movie_player");
     const reply = (o) => document.dispatchEvent(new CustomEvent(HOOK.data, { detail: JSON.stringify(o) }));
     const waitFor = (test, ms) => new Promise((resolve) => {
       const done = (v) => {
@@ -356,7 +361,7 @@
       } catch (e) {
       }
       if (!prev || prev.videoId !== videoId) {
-        prev = { videoId, on: !!(p.isSubtitlesOn && p.isSubtitlesOn()), track: cur && cur.languageCode ? cur : null };
+        prev = { videoId, p, on: !!(p.isSubtitlesOn && p.isSubtitlesOn()), track: cur && cur.languageCode ? cur : null };
       }
       const show = () => {
         try {
@@ -386,15 +391,21 @@
       reply(hit ? { ...info, status: "ok", kind, body: hit.body } : { ...info, status: "timeout" });
     }
     function restoreCc(on) {
-      const p = player(), was = prev;
+      const was = prev;
       prev = null;
-      if (!p || !was) return;
+      if (!was) return;
+      const { p } = was;
       try {
         const now = !!(p.isSubtitlesOn && p.isSubtitlesOn()), want = typeof on === "boolean" ? on : was.on;
         if (want !== now) p.toggleSubtitles();
         if (want && was.track) p.setOption("captions", "track", was.track);
       } catch (e) {
       }
+    }
+    function captions(on) {
+      const p = player(), isOn = () => !!(p && p.isSubtitlesOn && p.isSubtitlesOn());
+      if (typeof on === "boolean" && p && on !== isOn()) p.toggleSubtitles();
+      document.dispatchEvent(new CustomEvent(HOOK.cc, { detail: JSON.stringify({ on: isOn() }) }));
     }
     document.addEventListener(HOOK.cmd, (e) => {
       let m = null;
@@ -406,7 +417,12 @@
       if (!m) return;
       if (m.cmd === "load" && /^[\w-]{6,20}$/.test(m.videoId)) load(m.videoId, m.skip || []).catch(() => reply({ videoId: m.videoId, status: "timeout" }));
       else if (m.cmd === "restoreCc") restoreCc(m.on);
-      else if (m.cmd === "audio") {
+      else if (m.cmd === "cc") {
+        try {
+          captions(m.on);
+        } catch (err) {
+        }
+      } else if (m.cmd === "audio") {
         try {
           audio(m);
         } catch (err) {

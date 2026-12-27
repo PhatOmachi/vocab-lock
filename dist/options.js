@@ -1439,10 +1439,25 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
   // src/features/youtube/caption.css
   var caption_default = "/* Phụ đề tự vẽ trên trình phát */\n:host{all:initial;position:absolute;inset:0;z-index:58;pointer-events:none;display:block}\n.row{position:absolute;left:4%;right:4%;display:flex;justify-content:center}\n.box{box-sizing:border-box;max-width:80%;padding:.16em .42em .24em;border-radius:.22em;background:rgba(8,8,8,.75);color:#fff;\n  line-height:1.42;text-align:center;text-wrap:balance;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none}\n.vi{color:#ffe08a;font-size:.9em;margin-top:.1em}\n.vi:empty{display:none}\n.solo .vi{color:#fff;font-size:1em;margin-top:0}\n.row[data-align=left]{justify-content:flex-start}\n.row[data-align=right]{justify-content:flex-end}\n.row:not([data-align=center]) .box{max-width:46%}\n.row[data-align=left] .box{text-align:left}\n.row[data-align=right] .box{text-align:right}\n.w{pointer-events:auto;cursor:pointer;padding:.14em .09em;margin:0 -.09em;border-radius:.16em;\n  text-decoration:none solid #ffd54a max(2px,.075em);text-underline-offset:.2em;text-decoration-skip-ink:none}\n.w.on{text-decoration-line:underline}\n.w:hover{background:rgba(255,255,255,.2)}\n.row.look .w.on{text-decoration-line:none}\n.sp{padding:.14em 0;text-decoration:none solid #ffd54a max(2px,.075em);text-underline-offset:.2em;text-decoration-skip-ink:none}\n.row .look.look{text-decoration-line:underline;background:rgba(255,213,74,.3)}\n.look:not(.a){padding-left:0;margin-left:0;border-top-left-radius:0;border-bottom-left-radius:0}\n.look:not(.z){padding-right:0;margin-right:0;border-top-right-radius:0;border-bottom-right-radius:0}\n.row.drag .w{cursor:text}\n.row.drag .w:not(.look):hover{background:none}\n";
 
+  // src/features/youtube/page.js
+  var isShorts = () => location.pathname.startsWith("/shorts/");
+  var playerId = () => isShorts() ? "shorts-player" : "movie_player";
+  var player = () => document.getElementById(playerId());
+  function coveredBottom() {
+    const p = player();
+    if (!isShorts()) {
+      const bar = p.querySelector(".ytp-chrome-bottom");
+      return bar && bar.offsetHeight || 48;
+    }
+    const at = p.getBoundingClientRect();
+    const tops = [...document.querySelectorAll("yt-reel-metapanel-view-model")].map((x) => x.getBoundingClientRect()).filter((r) => r.height && r.bottom > at.top && r.top < at.bottom).map((r) => at.bottom - r.top);
+    return Math.round(Math.min(at.height / 2, Math.max(48, ...tops)));
+  }
+
   // src/features/youtube/caption.js
   var YT_FONT = '"YouTube Noto", Roboto, "Segoe UI", Arial, sans-serif';
   var YT_RATIO = 1 / 22.5;
-  function createCaption({ player, onWord = () => {
+  function createCaption({ player: player2, onWord = () => {
   }, onLeave = () => {
   }, onPress = () => false, onPick = () => {
   }, onSize = () => {
@@ -1467,11 +1482,12 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     let cfg = { font: "", size: 100, align: "center", en: true, vi: true };
     let line2 = null, sub = "", words = [], gaps = [], on = -1, over = null, drag = null, px = 0, bottom = 0;
     let ytRatio = YT_RATIO, ytFont = YT_FONT;
+    const side = () => Math.min(player2.clientHeight, player2.clientWidth);
     function followYouTube() {
-      const seg = player.querySelector(".ytp-caption-segment");
-      if (!seg || !player.clientHeight) return;
+      const seg = player2.querySelector(".ytp-caption-segment");
+      if (!seg || !side()) return;
       const st = getComputedStyle(seg), size = parseFloat(st.fontSize);
-      if (size > 4) ytRatio = Math.min(0.2, size / player.clientHeight);
+      if (size > 4) ytRatio = Math.min(0.2, size / side());
       if (st.fontFamily) ytFont = st.fontFamily;
     }
     function fit() {
@@ -1489,9 +1505,12 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     function layout() {
       reveal();
       if (!height) followYouTube();
-      const H = height || player.clientHeight, bar = player.querySelector(".ytp-chrome-bottom");
-      px = Math.max(11, H * ytRatio * (cfg.size / 100));
-      bottom = height ? 18 : (bar && bar.offsetHeight || 48) + 24;
+      px = Math.max(
+        !height && isShorts() ? 14 : 11,
+        // khung Shorts hẹp, tính theo tỉ lệ thì chữ quá nhỏ
+        (height || side()) * ytRatio * (cfg.size / 100)
+      );
+      bottom = height ? 18 : coveredBottom() + 24;
       row.dataset.align = cfg.align;
       row.style.bottom = `${bottom}px`;
       box.style.fontSize = `${px.toFixed(1)}px`;
@@ -1605,8 +1624,8 @@ Từ gần nghĩa: <2–3 từ tiếng Anh, kèm nghĩa ngắn>`;
     });
     for (const t of ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup"]) root.addEventListener(t, (e) => e.stopPropagation());
     const watch = new ResizeObserver(() => layout());
-    player.append(host);
-    watch.observe(player);
+    player2.append(host);
+    watch.observe(player2);
     layout();
     return {
       host,

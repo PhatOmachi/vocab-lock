@@ -30,7 +30,7 @@ Lines: ${JSON.stringify(lines.map(({ id, max, en }) => ({ id, max, en })))}`;
 
 /**
  * Dịch các đoạn lời thoại liên tiếp của một video.
- * m: { videoId, title, channel, prev: [{en, vi}], items: [{ id, en, max }] }
+ * m: { videoId, short: là Shorts, title, channel, prev: [{en, vi}], items: [{ id, en, max }] }
  * Trả { ok, t: [{id, vi}], missing: [id] }; đoạn đã dịch lần trước thì lấy lại, không gọi AI.
  */
 export const createDubTranslator = ({ ai, settings, secrets, store }) => async function translateDub(m, stream) {
@@ -96,6 +96,6 @@ export const createDubTranslator = ({ ai, settings, secrets, store }) => async f
     if (t.length === had) throw new AppError('parse', `${llmName(cfg)} trả lời sai định dạng nên chưa dịch được.`);
     return { ok: true, t, missing: [...left.keys()] };
   } finally {
-    if (Object.keys(entry.t).length) store.save(videoId, entry); // giữ cả những đoạn đã nhận trước khi bị huỷ giữa chừng
+    if (Object.keys(entry.t).length) store.save(videoId, entry, !!m.short); // giữ cả những đoạn đã nhận trước khi bị huỷ giữa chừng
   }
 };

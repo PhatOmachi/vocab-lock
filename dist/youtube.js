@@ -141,7 +141,7 @@
   }
 
   // src/features/youtube/hook-client.js
-  var HOOK = { cmd: "vl-dub-cmd", data: "vl-dub-data", audio: "vl-dub-audio" };
+  var HOOK = { cmd: "vl-dub-cmd", data: "vl-dub-data", audio: "vl-dub-audio", cc: "vl-dub-cc" };
   var tell = (o) => document.dispatchEvent(new CustomEvent(HOOK.cmd, { detail: JSON.stringify(o) }));
   function ask(cmd, { event, maxChars, mine, ms, late }) {
     return new Promise((resolve) => {
@@ -176,6 +176,7 @@
       { event: HOOK.audio, maxChars: 2e7, mine: (m) => m.n === n && m.videoId === videoId2, ms: 3e3, late: { status: "none" } }
     );
   }
+  var nativeCaptions = (on) => ask({ cmd: "cc", on }, { event: HOOK.cc, maxChars: 100, mine: () => true, ms: 1e3, late: { on: false } }).then((r) => r.on);
   var restoreCc = (on) => tell({ cmd: "restoreCc", on });
 
   // src/ui/icon.js
@@ -234,6 +235,79 @@
 
   // src/features/youtube/menu.css
   var menu_default = '/* Bảng công tắc của nút VI. Kích thước, màu đo từ .ytp-settings-menu thật và trang con của nó (12/2026).\n   Nền đậm hơn một chút vì chữ khó đọc trên cảnh sáng */\n:host{all:initial;position:absolute;inset:0;z-index:2300;pointer-events:none;display:none}\n:host([data-open]){display:block}\n.menu{box-sizing:border-box;position:absolute;right:12px;width:min(385px,calc(100% - 24px));padding:8px;border-radius:12px;overflow:hidden auto;overscroll-behavior:contain;\n  pointer-events:auto;background:rgba(0,0,0,.7);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#eee;\n  font:400 14px/1.3 "YouTube Noto",Roboto,Arial,Helvetica,sans-serif;text-shadow:0 0 2px rgba(0,0,0,.5);user-select:none;-webkit-user-select:none}\n.row{all:unset;box-sizing:border-box;display:flex;align-items:center;width:100%;min-height:48px;padding:4px 8px;border-radius:8px;cursor:pointer}\n.row:hover{background:rgba(255,255,255,.1)}\n.row:focus-visible{outline:2px solid #fff;outline-offset:-2px}\n.row>svg{flex:none;width:24px;height:24px;margin-right:24px}\n.label{flex:1;min-width:0;padding-right:15px}\n.tog{flex:none;position:relative;width:40px;height:24px;border-radius:12px;background:rgba(0,0,0,.3);transition:background .08s}\n.tog::after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.7);transition:transform .08s,background .08s}\n.row[aria-checked=true] .tog{background:rgba(255,255,255,.3)}\n.row[aria-checked=true] .tog::after{transform:translateX(16px);background:#fff}\n.val{flex:none;color:rgba(255,255,255,.7)}\n.go{flex:none;display:flex;opacity:.7;transform:rotate(-90deg)}\n.menu.sub{width:min(300px,calc(100% - 24px));padding-top:0}\n.head{display:flex;align-items:center;margin:0 -8px 8px;padding:8px;border-bottom:1px solid rgba(255,255,255,.2)}\n.back{all:unset;display:flex;align-items:center;flex:1;min-height:40px;border-radius:8px;font-weight:500;cursor:pointer}\n.back>svg{flex:none;width:20px;height:20px;margin:0 6px;transform:rotate(90deg)}\n.back:hover,.opt:hover{background:rgba(255,255,255,.1)}\n.back:focus-visible,.opt:focus-visible{outline:2px solid #fff;outline-offset:-2px}\n.opt{all:unset;box-sizing:border-box;display:flex;align-items:center;width:100%;min-height:40px;padding:0 20px 0 10px;border-radius:8px;cursor:pointer}\n.opt>svg{flex:none;width:18px;height:18px;margin-right:12px;visibility:hidden}\n.opt[aria-checked=true]>svg{visibility:visible}\n.hint{padding:0 10px 8px;color:rgba(255,255,255,.7);font-size:13px}\n@media (forced-colors:active){.tog,.menu{border:1px solid}.tog::after{background:ButtonText}}\n';
+
+  // src/features/youtube/page.js
+  var MASTHEAD = 56;
+  var SLOT = 78;
+  var $ = (sel) => document.querySelector(sel);
+  var isShorts = () => location.pathname.startsWith("/shorts/");
+  var playerId = () => isShorts() ? "shorts-player" : "movie_player";
+  var player = () => document.getElementById(playerId());
+  var videoEl = () => $(`#${playerId()} video`);
+  function videoId() {
+    if (isShorts()) return location.pathname.split("/")[2];
+    return location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") || "" : "";
+  }
+  var inAd = () => {
+    const p = player();
+    return !!p && p.classList.contains("ad-showing");
+  };
+  var cc = {
+    get el() {
+      return isShorts() ? null : $("#movie_player .ytp-subtitles-button");
+    },
+    get on() {
+      const b = cc.el;
+      return !!b && b.getAttribute("aria-pressed") === "true";
+    },
+    get off() {
+      const b = cc.el;
+      return !!b && b.getAttribute("aria-pressed") === "false";
+    },
+    click() {
+      const b = cc.el;
+      if (b) b.click();
+    }
+  };
+  function controlSlot() {
+    if (isShorts()) {
+      const bar2 = [...document.querySelectorAll("reel-action-bar-view-model")].find((x) => x.offsetWidth);
+      if (!bar2) return null;
+      const like = bar2.querySelector("like-button-view-model");
+      const corner = like && like.getBoundingClientRect().top < SLOT + MASTHEAD && $("ytd-shorts-player-controls #right-controls");
+      return corner ? { bar: corner, before: corner.firstChild, kind: "corner" } : { bar: bar2, before: bar2.firstChild, kind: "column" };
+    }
+    const b = cc.el, bar = b ? b.parentNode : $("#movie_player .ytp-right-controls");
+    return bar && { bar, before: b || bar.firstChild, kind: "player" };
+  }
+  function coveredBottom() {
+    const p = player();
+    if (!isShorts()) {
+      const bar = p.querySelector(".ytp-chrome-bottom");
+      return bar && bar.offsetHeight || 48;
+    }
+    const at = p.getBoundingClientRect();
+    const tops = [...document.querySelectorAll("yt-reel-metapanel-view-model")].map((x) => x.getBoundingClientRect()).filter((r) => r.height && r.bottom > at.top && r.top < at.bottom).map((r) => at.bottom - r.top);
+    return Math.round(Math.min(at.height / 2, Math.max(48, ...tops)));
+  }
+  var coveredTop = () => isShorts() ? 72 : 12;
+  function closeSettingsMenu() {
+    const b = $('#movie_player .ytp-settings-button[aria-expanded="true"]');
+    if (b) b.click();
+  }
+  function swallowVideoClick(e) {
+    if (e.target.closest && e.target.closest(".html5-video-container")) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }
+  function hideNativeCaptions() {
+    const css = document.createElement("style");
+    css.id = "vl-dub-css";
+    css.textContent = ":is(#movie_player,#shorts-player) .ytp-caption-window-container{display:none!important}";
+    document.head.append(css);
+    return () => css.remove();
+  }
 
   // src/features/youtube/menu.js
   var PAGE_CSS = "#movie_player[data-vl-menu]{cursor:auto!important}#movie_player[data-vl-menu] .ytp-chrome-bottom{opacity:1!important}";
@@ -333,9 +407,9 @@
     function open(player2, by, focus) {
       if (opener) return;
       opener = by;
-      const bar = player2.querySelector(".ytp-chrome-bottom"), low = (bar && bar.offsetHeight || 48) + 3;
+      const low = coveredBottom() + 3;
       menu.style.bottom = `${low}px`;
-      menu.style.maxHeight = `calc(100% - ${low + 12}px)`;
+      menu.style.maxHeight = `calc(100% - ${low + coveredTop()}px)`;
       if (host.parentNode !== player2) player2.append(host);
       if (!pageStyle.isConnected) document.head.append(pageStyle);
       player2.setAttribute("data-vl-menu", "");
@@ -416,54 +490,6 @@
     return el;
   }
 
-  // src/features/youtube/page.js
-  var $ = (sel) => document.querySelector(sel);
-  var player = () => document.getElementById("movie_player");
-  var videoEl = () => $("#movie_player video");
-  var videoId = () => location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") || "" : "";
-  var inAd = () => {
-    const p = player();
-    return !!p && p.classList.contains("ad-showing");
-  };
-  var cc = {
-    get el() {
-      return $("#movie_player .ytp-subtitles-button");
-    },
-    get on() {
-      const b = cc.el;
-      return !!b && b.getAttribute("aria-pressed") === "true";
-    },
-    get off() {
-      const b = cc.el;
-      return !!b && b.getAttribute("aria-pressed") === "false";
-    },
-    click() {
-      const b = cc.el;
-      if (b) b.click();
-    }
-  };
-  function controlSlot() {
-    const b = cc.el, bar = b ? b.parentNode : $("#movie_player .ytp-right-controls");
-    return bar && { bar, before: b || bar.firstChild };
-  }
-  function closeSettingsMenu() {
-    const b = $('#movie_player .ytp-settings-button[aria-expanded="true"]');
-    if (b) b.click();
-  }
-  function swallowVideoClick(e) {
-    if (e.target.closest && e.target.closest(".html5-video-container")) {
-      e.stopPropagation();
-      e.preventDefault();
-    }
-  }
-  function hideNativeCaptions() {
-    const css = document.createElement("style");
-    css.id = "vl-dub-css";
-    css.textContent = "#movie_player .ytp-caption-window-container{display:none!important}";
-    document.head.append(css);
-    return () => css.remove();
-  }
-
   // src/features/youtube/note.js
   var HOST = "position:absolute;right:16px;bottom:136px;z-index:60;display:none;max-width:min(420px,80%)";
   var BOX = "font:500 14px/1.45 Roboto,Arial,sans-serif;color:#fff;background:rgba(33,33,33,.96);border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:9px 13px;display:flex;gap:12px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.35)";
@@ -487,7 +513,7 @@
         return text;
       },
       place() {
-        if (host) host.style.bottom = `${Math.max(136, clear())}px`;
+        if (host) host.style.bottom = `${Math.max(136, coveredBottom() + 16, clear())}px`;
       },
       hide() {
         note.say("");
@@ -524,6 +550,10 @@
   }
 
   // src/features/youtube/player-button.js
+  var ROUND = "box-sizing:border-box;display:flex;padding:0;border:0;color:inherit;width:48px;height:48px;border-radius:50%;cursor:pointer;background:var(--yt-sys-color-baseline--additive-background,rgba(128,128,128,.25))";
+  var ON_VIDEO = ";color:#fff;background:rgba(0,0,0,.3);margin-right:8px;pointer-events:auto";
+  var COLUMN = "display:flex;flex-direction:column;align-items:center;flex:none;width:48px;height:78px;color:var(--yt-sys-color-baseline--text-primary,#8a8a8a);--vl-ink:var(--yt-sys-color-baseline--text-primary-inverse,#fff)";
+  var NAME = "margin-top:4px;font:400 12px/18px Roboto,Arial,sans-serif;white-space:nowrap;cursor:default";
   var NS = "http://www.w3.org/2000/svg";
   function svgNode(tag, attrs, ...kids) {
     const n = document.createElementNS(NS, tag);
@@ -532,8 +562,8 @@
     return n;
   }
   function createPlayerButton({ label, onClick }) {
-    const box = svgNode("path", { d: "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", fill: "none", stroke: "#fff", "stroke-width": "1.8", "stroke-linejoin": "round" });
-    const text = svgNode("text", { x: "12", y: "13.7", "text-anchor": "middle", fill: "#fff", "font-size": "8.5", "font-weight": "700", "font-family": "Roboto, Arial, sans-serif" }, "VI");
+    const box = svgNode("path", { d: "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linejoin": "round" });
+    const text = svgNode("text", { x: "12", y: "13.7", "text-anchor": "middle", fill: "currentColor", "font-size": "8.5", "font-weight": "700", "font-family": "Roboto, Arial, sans-serif" }, "VI");
     const bar = svgNode("rect", { x: "4", y: "21.6", width: "16", height: "2.2", rx: "1.1", fill: "#f03" });
     const svg = svgNode("svg", { viewBox: "0 0 24 24" }, box, text, bar);
     svg.style.cssText = "display:block;margin:auto;width:24px;height:24px;pointer-events:none";
@@ -549,9 +579,24 @@
       if (!byKey) el.blur();
       onClick(byKey);
     });
+    const column = document.createElement("div"), name = document.createElement("span");
+    column.className = "vl-dub-column";
+    column.style.cssText = COLUMN;
+    name.style.cssText = NAME;
+    name.textContent = "Thuyết minh";
+    name.setAttribute("aria-hidden", "true");
     let pulse = null;
     return {
       el,
+      /** slot: của controlSlot() */
+      isIn: (slot) => slot.kind === "column" ? el.parentNode === column && column.parentNode === slot.bar : el.parentNode === slot.bar,
+      put({ bar: place, before, kind }) {
+        el.className = kind === "player" ? "ytp-button vl-dub-btn" : "vl-dub-btn";
+        el.style.cssText = { player: "color:#fff", column: ROUND, corner: ROUND + ON_VIDEO }[kind];
+        if (kind === "column") column.append(el, name);
+        else column.remove();
+        place.insertBefore(kind === "column" ? column : el, before);
+      },
       /** state: off | loading | on */
       paint(state, menuOpen) {
         el.title = menuOpen ? "" : label;
@@ -559,8 +604,8 @@
         if (el.dataset.state === state) return;
         el.dataset.state = state;
         bar.style.display = state === "off" ? "none" : "";
-        box.setAttribute("fill", state === "on" ? "#fff" : "none");
-        text.setAttribute("fill", state === "on" ? "#0f0f0f" : "#fff");
+        box.setAttribute("fill", state === "on" ? "currentColor" : "none");
+        text.setAttribute("fill", state === "on" ? "var(--vl-ink,#0f0f0f)" : "currentColor");
         if (pulse) pulse.cancel();
         pulse = state === "loading" ? svg.animate({ opacity: [1, 0.3, 1] }, { duration: 1100, iterations: Infinity }) : null;
       }
@@ -840,11 +885,12 @@
     let cfg = { font: "", size: 100, align: "center", en: true, vi: true };
     let line = null, sub = "", words = [], gaps = [], on = -1, over = null, drag = null, px = 0, bottom = 0;
     let ytRatio = YT_RATIO, ytFont = YT_FONT;
+    const side = () => Math.min(player2.clientHeight, player2.clientWidth);
     function followYouTube() {
       const seg = player2.querySelector(".ytp-caption-segment");
-      if (!seg || !player2.clientHeight) return;
+      if (!seg || !side()) return;
       const st = getComputedStyle(seg), size = parseFloat(st.fontSize);
-      if (size > 4) ytRatio = Math.min(0.2, size / player2.clientHeight);
+      if (size > 4) ytRatio = Math.min(0.2, size / side());
       if (st.fontFamily) ytFont = st.fontFamily;
     }
     function fit() {
@@ -862,9 +908,12 @@
     function layout() {
       reveal();
       if (!height) followYouTube();
-      const H = height || player2.clientHeight, bar = player2.querySelector(".ytp-chrome-bottom");
-      px = Math.max(11, H * ytRatio * (cfg.size / 100));
-      bottom = height ? 18 : (bar && bar.offsetHeight || 48) + 24;
+      px = Math.max(
+        !height && isShorts() ? 14 : 11,
+        // khung Shorts hẹp, tính theo tỉ lệ thì chữ quá nhỏ
+        (height || side()) * ytRatio * (cfg.size / 100)
+      );
+      bottom = height ? 18 : coveredBottom() + 24;
       row.dataset.align = cfg.align;
       row.style.bottom = `${bottom}px`;
       box.style.fontSize = `${px.toFixed(1)}px`;
@@ -1273,7 +1322,7 @@
   var AHEAD = 75e3;
   var SOON = 8e3;
   var EDGE = 30;
-  function createEar({ send, fetchAudio: fetchAudio2, videoId: videoId2, v, by, saved = [], onUnits, onFail }) {
+  function createEar({ send, fetchAudio: fetchAudio2, videoId: videoId2, short = false, v, by, saved = [], onUnits, onFail }) {
     let ids = 0, busy = false, dead = false, english = false, fails = 0, waitUntil = 0, dryAt = 0, saveTimer = 0;
     const regions = [];
     const unit = (s, d, en, w) => ({ id: ++ids, s, d, en, w, max: Math.min(700, charBudget(d - innerStops(en) * PAUSE)) });
@@ -1308,7 +1357,7 @@
       clearTimeout(saveTimer);
       saveTimer = 0;
       const out = regions.map((r) => [Math.round(r.a), Math.round(r.tail.length ? r.tail[0].s : r.b), r.units.map((u) => [u.s, Math.round(u.d * 100) / 100, u.en, ...u.w ? [u.w.map((x) => x - u.s)] : []])]).filter((r) => r[1] > r[0]);
-      send({ type: "dubHeardSave", videoId: videoId2, by, regions: out });
+      send({ type: "dubHeardSave", videoId: videoId2, short, by, regions: out });
     }
     async function decode(b64) {
       const buf = await new OfflineAudioContext(1, 1, SR).decodeAudioData(b64ToBytes(b64).buffer);
@@ -1855,13 +1904,14 @@
   var HOLD_MAX_EAR = 12e3;
   var FILL_MAX = 25e3;
   var LATE_MAX = 2;
+  var LOOP_GAP = 0.3;
   var DRY_MAX = 2e4;
   var HOLD_TEXT = { translate: "Đang dịch…", listen: "Đang nghe video…", voice: "Đang tạo giọng đọc…", speech: "" };
   var RUNNING = "Đang thuyết minh tiếng Việt";
   var NO_AUDIO = "Không lấy được tiếng của video này. Tải lại trang rồi thử lại nhé.";
   var NO_VOICE = "Trình duyệt này không có giọng đọc tiếng Việt. Hãy mở video bằng Microsoft Edge, hoặc đặt máy chủ TTS riêng trong cài đặt.";
   var NO_SOUND = "Trình duyệt chưa cho phát tiếng. Bấm vào video một lần rồi bật lại nhé.";
-  function createSession({ v, id, want, cfg, client, note, settingsBtn, dictionary: dictionary2, findVoice, onPaint, onGone, onFault, onVoiceFault, onDeaf }) {
+  function createSession({ v, id, want, short, cfg, client, note, settingsBtn, dictionary: dictionary2, findVoice, onPaint, onGone, onFault, onVoiceFault, onDeaf }) {
     const { send } = client;
     const video = createVideoControl(v);
     const edge = createEdgeVoice();
@@ -1881,7 +1931,7 @@
     let notice = "";
     const translator = createLineTranslator({
       stream: client.stream,
-      meta: () => ({ videoId: id, ...info }),
+      meta: () => ({ videoId: id, short, ...info }),
       onRows: tick,
       onFail() {
         if (open) openOriginal();
@@ -2002,7 +2052,8 @@
     }
     function keepPace(t) {
       const nx = units[next];
-      if (nx && !hold && !noHold && t > nx.s + LATE_MAX * 1e3 * video.rate) holdFor("speech");
+      const late = nx && t > nx.s + LATE_MAX * 1e3 * video.rate || v.loop && t > (v.duration - LOOP_GAP * video.rate) * 1e3;
+      if (late && !hold && !noHold) holdFor("speech");
     }
     function readNext(t) {
       if (rest) {
@@ -2334,6 +2385,7 @@
         send,
         fetchAudio,
         videoId: id,
+        short,
         v,
         by,
         saved,
@@ -2486,6 +2538,7 @@
     let S = null;
     let stored = normSettings();
     let caps = {};
+    let shortsCc = false;
     const cfgNow = () => S ? S.cfg : stored;
     const openSettings = (page) => client.send({ type: "openOptions", page });
     const settingsBtn = (page) => ["Mở cài đặt AI", () => {
@@ -2496,8 +2549,8 @@
     const menu = createMenu({
       rows: [
         { id: "voice", icon: "mic", label: "Thuyết minh tiếng Việt", on: () => !!S && S.want, run: setVoice },
-        // Chưa chạy gì thì phụ đề tiếng Anh trên màn hình là của chính YouTube, công tắc này đi theo nút CC
-        { id: "en", text: "EN", label: "Phụ đề tiếng Anh", on: () => S ? S.cfg.dubCapEn && !S.captionsOff() : cc.on, run: setEn },
+        // Chưa chạy gì thì phụ đề tiếng Anh trên màn hình là của chính YouTube, công tắc này đi theo nó
+        { id: "en", text: "EN", label: "Phụ đề tiếng Anh", on: () => S ? S.cfg.dubCapEn && !S.captionsOff() : isShorts() ? shortsCc : cc.on, run: setEn },
         { id: "vi", text: "VI", label: "Phụ đề tiếng Việt", on: () => !!S && S.cfg.dubCapVi && !S.captionsOff(), run: setVi },
         {
           id: "rate",
@@ -2536,6 +2589,7 @@
         }
         closeSettingsMenu();
         menu.open(player(), button.el, byKey);
+        if (isShorts()) setShortsCc();
       }
     });
     function paint() {
@@ -2545,10 +2599,10 @@
     }
     const watchCc = new MutationObserver(paint);
     function attachButton() {
-      if (!client.isAlive() || !videoId() || button.el.isConnected) return;
+      if (!client.isAlive() || !videoId()) return;
       const slot = controlSlot();
-      if (!slot) return;
-      slot.bar.insertBefore(button.el, slot.before);
+      if (!slot || button.isIn(slot)) return;
+      button.put(slot);
       watchCc.disconnect();
       if (cc.el) watchCc.observe(cc.el, { attributes: true, attributeFilter: ["aria-pressed"] });
       paint();
@@ -2559,7 +2613,11 @@
       if (S) S.patch(patch);
       saved = client.send({ type: "patchSettings", patch });
     }
+    const clearView = () => {
+      if (isShorts()) menu.close();
+    };
     function setVoice(on) {
+      if (on) clearView();
       if (!S) {
         if (on) start(true);
         return;
@@ -2568,19 +2626,32 @@
       else if (S.cfg.dubCapVi) S.voiceOff();
       else end();
     }
+    const setShortsCc = (on) => nativeCaptions(on).then((now) => {
+      shortsCc = now;
+      menu.paint();
+      return now;
+    });
+    const noCaptions = () => note.say("Video này không có phụ đề của YouTube.", { ms: 4e3 });
     function setEn(on) {
       save({ dubCapEn: on });
       if (S) {
         showCaptions(on);
         return;
       }
+      if (isShorts()) {
+        setShortsCc(on).then((now) => {
+          if (on && !now && !S) noCaptions();
+        });
+        return;
+      }
       if (cc.on !== on) cc.click();
       if (on) setTimeout(() => {
-        if (!S && !cc.on) note.say("Video này không có phụ đề của YouTube.", { ms: 4e3 });
+        if (!S && !cc.on) noCaptions();
       }, 700);
     }
     function setVi(on) {
       save({ dubCapVi: on });
+      if (on) clearView();
       if (!S) {
         if (on) start(false);
         return;
@@ -2617,6 +2688,7 @@
         v,
         id,
         want,
+        short: isShorts(),
         cfg: normSettings({ dubCapVi: !want }),
         client,
         note,

@@ -22,6 +22,7 @@ const HOLD_MAX = 8000;     // giữ hình chờ bản dịch tối đa (ms)
 const HOLD_MAX_EAR = 12000; // như trên, khi còn phải chờ nghe tiếng video
 const FILL_MAX = 25000;    // dừng hình tạo dự trữ giọng tối đa (ms), rồi đọc tới đâu hay tới đó
 const LATE_MAX = 2;        // giọng trễ hình quá số giây này thì giữ hình
+const LOOP_GAP = 0.3;      // video tự lặp còn ngần này giây mà chưa đọc xong thì giữ hình
 const DRY_MAX = 20000;     // chờ tiếng của video quá số ms này thì thôi
 // Lý do đang giữ hình -> lời báo
 const HOLD_TEXT = { translate: 'Đang dịch…', listen: 'Đang nghe video…', voice: 'Đang tạo giọng đọc…', speech: '' };
@@ -31,13 +32,13 @@ const NO_VOICE = 'Trình duyệt này không có giọng đọc tiếng Việt. 
 const NO_SOUND = 'Trình duyệt chưa cho phát tiếng. Bấm vào video một lần rồi bật lại nhé.';
 
 /**
- * client; note: dòng trạng thái; settingsBtn(trang): nút mở cài đặt; dictionary: hộp dịch nhanh
+ * short: đang ở trang Shorts   client; note: dòng trạng thái; settingsBtn(trang): nút mở cài đặt; dictionary: hộp dịch nhanh
  * findVoice(cài đặt giọng, chờ tối đa ms): giọng tiếng Việt của trình duyệt
  * onPaint(): trạng thái vừa đổi   onGone(): rời video hoặc extension vừa cập nhật
  * onFault(text, { settings, retry }): cả phiên không chạy tiếp được   onVoiceFault: chỉ giọng đọc hỏng
  * onDeaf(text): không nghe được tiếng nhưng video có phụ đề của YouTube để quay về
  */
-export function createSession({ v, id, want, cfg, client, note, settingsBtn, dictionary, findVoice, onPaint, onGone, onFault, onVoiceFault, onDeaf }) {
+export function createSession({ v, id, want, short, cfg, client, note, settingsBtn, dictionary, findVoice, onPaint, onGone, onFault, onVoiceFault, onDeaf }) {
   const { send } = client;
   const video = createVideoControl(v);
   const edge = createEdgeVoice();
@@ -58,7 +59,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
 
   const translator = createLineTranslator({
     stream: client.stream,
-    meta: () => ({ videoId: id, ...info }),
+    meta: () => ({ videoId: id, short, ...info }),
     onRows: tick,
     onFail() { if (open) openOriginal(); },
     onFatal: (error) => onFault(error, { settings: 'dub' })
@@ -163,10 +164,11 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
     video.speed();
   }
 
-  /** Đang đọc mà hình đã chạy quá xa sang câu kế: giữ hình chờ giọng */
+  /** Đang đọc mà hình đã chạy quá xa sang câu kế, hoặc sắp lặp lại từ đầu (Shorts): giữ hình chờ giọng */
   function keepPace(t) {
     const nx = units[next];
-    if (nx && !hold && !noHold && t > nx.s + LATE_MAX * 1000 * video.rate) holdFor('speech');
+    const late = (nx && t > nx.s + LATE_MAX * 1000 * video.rate) || (v.loop && t > (v.duration - LOOP_GAP * video.rate) * 1000);
+    if (late && !hold && !noHold) holdFor('speech');
   }
 
   function readNext(t) {
@@ -442,7 +444,7 @@ export function createSession({ v, id, want, cfg, client, note, settingsBtn, dic
 
   function listen({ by, saved }) {
     return createEar({
-      send, fetchAudio, videoId: id, v, by, saved,
+      send, fetchAudio, videoId: id, short, v, by, saved,
       onUnits: (list) => { if (!over) grow(list); },
       onFail(code, error) {
         if (over) return;
