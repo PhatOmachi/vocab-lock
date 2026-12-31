@@ -8,7 +8,7 @@ Không bắt buộc. Chưa cấu hình thì lưu từ, hỏi bài và **Alt + W*
 |---|---|
 | Dịch kỹ, dịch trang, dịch ảnh, YouTube, tự điền khi lưu từ | [Mô hình AI](#mô-hình-ai) |
 | Alt + W cho nhiều nghĩa hơn, không tốn token | [Microsoft Translator](#microsoft-translator) |
-| Luyện phát âm, trả lời bằng giọng nói, YouTube không có phụ đề | [Deepgram](#deepgram) |
+| Luyện phát âm, trả lời bằng giọng nói, nghe tiếng video YouTube | [Deepgram](#deepgram). Riêng video YouTube thì dùng được [máy chủ của bạn](may-chu-nghe.md) |
 
 > [!NOTE]
 > Key chỉ lưu trên máy này, chỉ gửi thẳng tới địa chỉ bạn cấu hình, và không nằm trong file xuất. Sang máy khác thì nhập lại.
@@ -79,4 +79,4 @@ Có Deepgram thì dùng được:
 - **Luyện phát âm:** đọc to từ để mở khóa. Bật kiểu này ở **Cài đặt chung**.
 - **Trả lời bằng giọng nói:** nút micro trong ô trả lời, nói nghĩa tiếng Việt hoặc từ tiếng Anh thay vì gõ.
 - **Đọc cả câu** bằng giọng Aura khi [soi câu](dich.md#soi-câu). Chọn giọng rồi bấm **Nghe thử**. Không có key thì dùng giọng của trình duyệt.
-- **Thuyết minh YouTube cho video không có phụ đề:** xem [hướng dẫn YouTube](youtube.md#video-không-có-phụ-đề).
+- **Thuyết minh YouTube khi không có phụ đề hoặc phụ đề sai nhiều:** xem [hướng dẫn YouTube](youtube.md#nghe-tiếng-video-thay-phụ-đề).

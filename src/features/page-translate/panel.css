@@ -1,0 +1,71 @@
+/* Thanh công cụ, lớp chọn khung và hộp soi câu (trong shadow root riêng) */
+:host { all: initial; }
+.vl-pt-bar { position: fixed; right: 16px; bottom: 16px; pointer-events: auto;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 10px; border-radius: 10px; background: #fff; color: #172b4d;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  box-shadow: 0 4px 18px rgba(9, 30, 66, .28), 0 0 0 1px rgba(9, 30, 66, .12); }
+.vl-pt-bar[hidden] { display: none !important; }
+.vl-pt-btn { pointer-events: auto; cursor: pointer; border: 1px solid #8590a2; background: #fff;
+  color: #172b4d; border-radius: 6px; padding: 3px 9px; font: inherit; line-height: 1.3; }
+.vl-pt-btn:hover { background: #f1f2f4; }
+.vl-pt-btn[data-on="1"] { background: #0c66e4; border-color: #0c66e4; color: #fff; }
+.vl-pt-btn.vl-pt-danger { color: #ae2e24; border-color: #c9372c; }
+.vl-pt-count { opacity: .75; white-space: nowrap; }
+.vl-pt-msg { flex-basis: 100%; color: #44546f; white-space: normal; }
+.vl-pt-msg.vl-pt-err { color: #ae2e24; }
+.vl-pt-msg:empty { display: none; }
+
+/* Lớp chọn khung */
+.vl-pt-pick { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; background: rgba(9, 30, 66, .06); }
+.vl-pt-pick-rect { position: fixed; display: none; pointer-events: none;
+  border: 2px solid #0c66e4; background: rgba(12, 102, 228, .12); border-radius: 3px; }
+.vl-pt-pick-hint { position: fixed; left: 50%; top: 16px; transform: translateX(-50%);
+  pointer-events: none; background: #172b4d; color: #fff; padding: 7px 14px; border-radius: 8px;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  box-shadow: 0 4px 18px rgba(9, 30, 66, .3); }
+
+/* Nút 🔍 cho câu nằm trong link */
+.vl-pt-search { position: fixed; pointer-events: auto; cursor: pointer; z-index: 1;
+  border: 1px solid #8590a2; background: #fff; color: #172b4d; border-radius: 50%;
+  width: 24px; height: 24px; padding: 0; font-size: 13px; line-height: 22px; text-align: center;
+  box-shadow: 0 2px 8px rgba(9, 30, 66, .25); }
+.vl-pt-search[hidden] { display: none !important; }
+
+/* Popover soi câu */
+.vl-pt-pop { position: fixed; pointer-events: auto; z-index: 2; box-sizing: border-box;
+  width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 520px); overflow: auto;
+  padding: 12px 12px 10px; border-radius: 10px; background: #fff; color: #172b4d;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  box-shadow: 0 8px 28px rgba(9, 30, 66, .32), 0 0 0 1px rgba(9, 30, 66, .12); }
+.vl-pt-pop[hidden] { display: none !important; }
+.vl-pt-pop-en { font-size: 14px; font-weight: 600; color: #172b4d; }
+.vl-pt-pop-row { margin: 6px 0; }
+.vl-pt-pop-vi { color: #44546f; }
+.vl-pt-pop-label { font-weight: 600; color: #172b4d; margin-right: 4px; }
+.vl-pt-pop-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.vl-pt-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #b7c0cc;
+  background: #f7f8f9; border-radius: 999px; padding: 2px 4px 2px 8px; font-size: 12px; }
+.vl-pt-chip-text { cursor: default; }
+.vl-pt-chip-plus { cursor: pointer; border: 0; background: #0c66e4; color: #fff;
+  border-radius: 50%; width: 18px; height: 18px; padding: 0; font: 13px/16px sans-serif; }
+.vl-pt-chip-done { color: #216e4e; font-size: 11px; }
+.vl-pt-pop-grammar { margin: 2px 0 0; padding-left: 18px; }
+.vl-pt-pop-grammar li { margin: 2px 0; }
+.vl-pt-pop-grammar b { color: #172b4d; }
+.vl-pt-pop-nav { display: flex; justify-content: space-between; align-items: center;
+  gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #e4e6ea; }
+.vl-pt-pop-speak { cursor: pointer; border: 1px solid #8590a2; background: #fff; color: #172b4d;
+  border-radius: 6px; padding: 0 6px; margin-left: 6px; font: inherit; line-height: 20px; }
+.vl-pt-pop-speak:hover { background: #f1f2f4; }
+.vl-pt-pop-msg { color: #216e4e; font-size: 12px; margin-top: 4px; }
+.vl-pt-pop-msg.vl-pt-err { color: #ae2e24; }
+.vl-pt-pop-errbtn { cursor: pointer; margin-left: 6px; border: 1px solid #c9372c; background: #fff;
+  color: #ae2e24; border-radius: 6px; padding: 1px 8px; font: inherit; }
+.vl-pt-skel { height: 10px; border-radius: 4px; margin: 6px 0;
+  background: linear-gradient(90deg, #eef1f5 0%, #dfe4ea 50%, #eef1f5 100%); background-size: 200% 100%;
+  animation: vl-pt-skel 1.1s linear infinite; }
+.vl-pt-skel.w70 { width: 70%; }
+.vl-pt-skel.w50 { width: 50%; }
+@keyframes vl-pt-skel { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+mark.vl-pt-hl { background: #ffe58f; color: inherit; border-radius: 2px; }

@@ -22,7 +22,7 @@
 - **Quick translation.** **Alt + W** shows a short meaning and works without any setup. **Alt + Q** gives a full AI explanation based on the sentence you are reading.
 - **Translate text in images.** **Alt + A**, then drag a box. The Vietnamese text replaces the original in place.
 - **Translate the main content of a page**, either replacing the English or side by side, with a grammar breakdown for each sentence.
-- **YouTube voice-over and bilingual captions.** The **VI** button on the player adds a Vietnamese voice and captions. Hover over a caption word to pause and look it up.
+- **YouTube voice-over and bilingual captions.** The **VI** button on the player (or in the right-hand column on Shorts) adds a Vietnamese voice and captions. Hover over a caption word to pause and look it up.
 
 ![A YouTube video with English and Vietnamese captions](docs/images/youtube-song-ngu.webp)
 
@@ -33,7 +33,7 @@
 | Saving words, quizzes, pronunciation, **Alt + W**, import and export | Nothing, free |
 | AI translation, page and image translation, Vietnamese captions | An API key for Gemini, OpenAI, Claude, OpenRouter, Groq, DeepSeek or any OpenAI-compatible server, or a local Ollama / LM Studio |
 | Vietnamese voice-over | The above, plus Microsoft Edge (built-in Vietnamese voices) or your own TTS server |
-| Speaking practice, videos without captions | A Deepgram key |
+| Speaking practice, videos without captions | A Deepgram key (videos can use your own speech-to-text server instead) |
 
 ## Install
 
@@ -47,6 +47,6 @@ To add an AI key, open the extension popup, click **Quản lý** (Manage), then 
 
 ## Privacy
 
-There is no Vocab Lock server and no tracking. Your word list and keys stay on your machine. Text, images or audio are sent only when you use a feature that needs them, and only to the service behind it: your AI provider, Google or Microsoft for quick translation, dictionaryapi.dev for pronunciation, Microsoft or your own server for the voice-over, and Deepgram for speech recognition.
+There is no Vocab Lock server and no tracking. Your word list and keys stay on your machine. Text, images or audio are sent only when you use a feature that needs them, and only to the service behind it: your AI provider, Google or Microsoft for quick translation, dictionaryapi.dev for pronunciation, Microsoft or your own server for the voice-over, and Deepgram (or your own server, for videos) for speech recognition.
 
 <sub>Screenshots are from version 2.19 with sample words and sample AI results. Video still: “An Ocean in Motion”, NASA Goddard.</sub>

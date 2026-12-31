@@ -1,0 +1,12 @@
+/* Chữ dịch chèn vào trang. a = chỉ tiếng Việt, b = song ngữ, peek = đang giữ Shift xem bản gốc */
+vl-tr { display: block; font: inherit; color: inherit; margin-top: .35em; }
+vl-s  { display: inline; }
+[data-vl-mode="b"] > vl-tr { font-size: .95em; opacity: .85; border-left: 2px solid #8fb8ff; padding-left: .5em; }
+[data-vl-mode="a"] { font-size: 0 !important; }
+[data-vl-mode="a"] > :not(vl-tr) { display: none !important; }
+[data-vl-mode="a"] > vl-tr { font-size: var(--vl-fs, 1rem) !important; margin-top: 0; }
+[data-vl-mode="a"]::before, [data-vl-mode="a"]::after { display: none !important; }
+[data-vl-mode="peek"] > vl-tr { display: none !important; }
+[data-vl-pending] { opacity: .6; }
+vl-s:hover { text-decoration: underline dotted; cursor: pointer; }
+vl-s[data-vl-fail] { text-decoration: underline wavy #d9534f; }

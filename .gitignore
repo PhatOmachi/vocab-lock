@@ -15,3 +15,9 @@ vocab-lock-*.csv
 
 # Ghi chú nội bộ: spec, plan (không đưa lên GitHub)
 .planning/
+
+# Công cụ phát triển
+node_modules/
+
+# Phụ đề và tiếng trích từ video YouTube để chạy test trên máy, không đưa lên GitHub
+tests/fixtures/

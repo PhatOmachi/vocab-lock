@@ -1,0 +1,22 @@
+{
+  "name": "vocab-lock",
+  "private": true,
+  "description": "Vocab Lock – học từ vựng khi lướt web",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build.mjs --watch",
+    "build": "node scripts/build.mjs",
+    "lint": "eslint src scripts tests",
+    "test": "node scripts/test.mjs",
+    "check": "npm run lint && npm run build && npm test"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "jsdom": "^24.1.3"
+  }
+}

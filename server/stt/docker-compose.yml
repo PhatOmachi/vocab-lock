@@ -1,0 +1,23 @@
+# Máy chủ nghe tiếng Anh cho Vocab Lock. Hướng dẫn: docs/may-chu-nghe.md
+name: vocab-lock-stt
+
+services:
+  parakeet:
+    build: .
+    image: vocab-lock-stt
+    restart: unless-stopped
+    ports:
+      - "5092:5092" # mở trên mọi địa chỉ của máy chủ nên bắt buộc có key
+    environment:
+      STT_KEY: ${STT_KEY:?Tạo STT_KEY trong file .env trước}
+    volumes:
+      - models:/app/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5092/healthz')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 600s # lần đầu còn tải model
+
+volumes:
+  models:
