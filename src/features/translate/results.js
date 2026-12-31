@@ -11,8 +11,23 @@ import { btn, copyBtn, exampleBlock, lozenge, message, setMsg, wordRow } from '.
 
 const spacer = () => h('span', { class: 'grow' });
 
+export const isLong = (text) => String(text || '').length > 90 || /\n/.test(text || '');
+
+/** Từng dòng của bản dịch nhiều dòng: mục danh sách tách dấu đầu dòng ra, dòng trống thành khoảng cách */
+function textLines(text) {
+  let gap = false;
+  return text.split('\n').map((line) => {
+    if (!line.trim()) { gap = true; return null; }
+    const [, pad, mark, rest] = line.match(/^( *)(?:(\d{1,3}[.)]|[-–•*])\s+)?(.*)$/);
+    const el = h('div', { class: `ln${mark ? ' li' : ''}${gap ? ' gap' : ''}` }, mark ? h('span', { class: 'mk' }, /\d/.test(mark) ? mark : '•') : null, mark ? h('span', {}, rest) : rest);
+    if (pad) el.style.paddingLeft = `${pad.length * 8}px`;
+    gap = false;
+    return el;
+  });
+}
+
 /** Bản dịch dài: chữ nhỏ hơn + cuộn riêng trong khung để không bị cắt */
-export const bigText = (text) => h('div', { class: String(text || '').length > 90 ? 'tbig long' : 'tbig' }, text);
+export const bigText = (text) => h('div', { class: isLong(text) ? 'tbig long' : 'tbig' }, ...(/\n/.test(text || '') ? textLines(text) : [text]));
 
 /** Chi tiết nhiều dòng: dòng "Nhãn: giá trị" in đậm nhãn */
 function detailBlock(detail) {
@@ -116,7 +131,7 @@ export function showStreaming(b) {
   return (text) => {
     if (!line) fill(b.body, line = bigText(''), message('ai', 'Đang tải chi tiết…', { loading: true }));
     const next = bigText(text);
-    line.className = next.className;
-    line.textContent = text;
+    line.replaceWith(next);
+    line = next;
   };
 }

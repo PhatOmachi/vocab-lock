@@ -38,6 +38,10 @@
   // src/core/util/text.js
   var clean = (s, max = 300) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, max);
   var cleanText = (s, max = 1e3) => String(s == null ? "" : s).replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[ \t\f\v\u00a0]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+  var cleanLayout = (s, max = 1e3) => String(s == null ? "" : s).replace(/\r\n?/g, "\n").split("\n").map((l) => {
+    const text = l.replace(/\s+/g, " ").trim(), pad = l.match(/^\s*/)[0].replace(/\t/g, "  ").length;
+    return text && " ".repeat(Math.min(pad - pad % 2, 12)) + text;
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
   var wordKey = (en) => clean(en).toLowerCase();
   var uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   var stripAccents = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D");
@@ -388,6 +392,10 @@ ${prompt}` }] }] };
     if (buf) feed(buf.replace(/\r$/, ""));
     return acc;
   }
+  var escapeBreaks = (s) => s.replace(
+    /"(?:[^"\\]|\\[\s\S])*"/g,
+    (str) => str.replace(/\r\n?/g, "\n").replace(/\n/g, "\\n").replace(/\t/g, "\\t")
+  );
   function parseJsonLoose(s) {
     s = String(s || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     try {
@@ -396,8 +404,9 @@ ${prompt}` }] }] };
     }
     const a = s.indexOf("{"), b = s.lastIndexOf("}");
     if (a >= 0 && b > a) {
-      try {
-        return JSON.parse(s.slice(a, b + 1));
+      const body = s.slice(a, b + 1);
+      for (const fix of [String, escapeBreaks]) try {
+        return JSON.parse(fix(body));
       } catch (e) {
       }
     }
@@ -803,7 +812,7 @@ ${prompt}` }] }] };
       return { ok: true, ...await learner.explain(en, clean(m.vi, 300), clean(m.context, 400)) };
     },
     aiTranslate: (m, { signal, onPart } = {}) => translateSelection(
-      clean(m.text, 1e3),
+      cleanLayout(m.text, 1e3),
       clean(m.context, 400),
       { style: m.style, instructions: m.instructions, template: m.template, deep: m.deep },
       { signal, onPartial: onPart }
@@ -1523,7 +1532,7 @@ ${prompt}` }] }] };
       raw += ch;
       i += 1;
     }
-    return decodeJsonString(raw);
+    return decodeJsonString(raw.replace(/\r?\n/g, "\\n").replace(/\t/g, "\\t"));
   }
 
   // src/core/dub/dub-translate.js
@@ -2385,7 +2394,7 @@ Rules:
       const res = await fetch2(url, { signal: AbortSignal.timeout(6e3) });
       if (!res.ok) throw new Error(`Google Dịch lỗi ${res.status}`);
       const j = await res.json();
-      const vi = clean((Array.isArray(j && j[0]) ? j[0] : []).map((seg) => seg && seg[0] || "").join(""), 4e3);
+      const vi = cleanLayout((Array.isArray(j && j[0]) ? j[0] : []).map((seg) => seg && seg[0] || "").join(""), 4e3);
       if (!vi) throw new Error("Google Dịch không trả về nghĩa.");
       return vi;
     }
@@ -2430,16 +2439,15 @@ Rules:
           msPost("translate?api-version=3.0&to=vi", text, key, region),
           short ? msPost("dictionary/lookup?api-version=3.0&from=en&to=vi", text, key, region).catch(() => null) : null
         ]);
-        const main = clean(tr && tr[0] && tr[0].translations && tr[0].translations[0] && tr[0].translations[0].text, 4e3);
+        const main = cleanLayout(tr && tr[0] && tr[0].translations && tr[0].translations[0] && tr[0].translations[0].text, 4e3);
         const terms = [];
-        const push = (t, max = 200) => {
-          const v = clean(t, max);
+        const push = (v) => {
           if (v && !terms.some((x) => x.toLowerCase() === v.toLowerCase())) terms.push(v);
         };
-        push(main, 4e3);
+        push(main);
         const entries = (dict && dict[0] && Array.isArray(dict[0].translations) ? dict[0].translations : []).filter((e) => e && e.displayTarget && (e.confidence || 0) >= 0.05).sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
-        for (const e of entries) if (terms.length < 3) push(e.displayTarget);
-        const vi = clean(terms.join(", "), 4e3);
+        for (const e of entries) if (terms.length < 3) push(clean(e.displayTarget, 200));
+        const vi = terms.join(", ").slice(0, 4e3);
         if (!vi) throw new AppError("http", "Microsoft Translator không trả về nghĩa.");
         return vi;
       }
@@ -2558,6 +2566,15 @@ Return ONLY JSON: {"pairs":[{"en":"...","vi":"..."}],"structure":"...","grammar"
     return { batch, analyze };
   }
 
+  // src/core/translate/layout.js
+  var isMultiline = (text) => String(text || "").includes("\n");
+  var layoutRule = (text) => isMultiline(text) ? '\nThe text has several lines. Keep its layout: keep every line break, blank line, indentation and list marker ("1.", "-") exactly where it is in the source, and do not merge or add lines. Write each line break as \\n inside the JSON string.' : "";
+  function readLayout(value, source, max) {
+    if (!isMultiline(source)) return clean(value, max);
+    const s = Array.isArray(value) ? value.join("\n") : String(value == null ? "" : value);
+    return cleanLayout(isMultiline(s) ? s : s.replace(/\\n/g, "\n"), max);
+  }
+
   // src/core/translate/quick.js
   var QUICK_PATIENCE = 1200;
   var NO_TEXT = { ok: false, error: "Không có chữ để dịch." };
@@ -2570,7 +2587,7 @@ No explanations, no notes.`;
   var sentencePrompt = (text, ctx) => `Translate into Vietnamese: ${quote(text)}
 ${ctx ? `Surrounding text, for context only: ${quote(ctx)}
 ` : ""}Return ONLY JSON: {"vi": "..."}
-One natural Vietnamese translation. Translate the meaning of idioms, slang and phrasal verbs, not word by word. No explanations, no notes.`;
+One natural Vietnamese translation. Translate the meaning of idioms, slang and phrasal verbs, not word by word. No explanations, no notes.${layoutRule(text)}`;
   function createQuickTranslator({ ask: ask2, settings, secrets, machines }) {
     const cache = /* @__PURE__ */ new Map();
     const answer = (source, text, vi, reading = "") => ({ ok: true, mode: "quick", source, text, vi, reading });
@@ -2579,10 +2596,10 @@ One natural Vietnamese translation. Translate the meaning of idioms, slang and p
       const ctx = context && context !== text ? context : "";
       const ck = `ai|${text}|${ctx}`;
       if (cache.has(ck)) return cache.get(ck);
-      const short = text.split(/\s+/).length <= 4;
+      const short = !isMultiline(text) && text.split(/\s+/).length <= 4;
       const r = await ask2((short ? wordPrompt : sentencePrompt)(text, ctx), { timeout, feature: "quick", signal, ...signal ? { onText: () => {
       } } : {} });
-      const vi = clean(r.vi, 4e3);
+      const vi = readLayout(r.vi, text, 4e3);
       if (!vi) return { ok: false, error: "AI không trả về nghĩa." };
       const out = answer("ai", text, vi, short ? clean(r.reading, 80) : "");
       cacheSet(cache, ck, out, 200);
@@ -2604,7 +2621,7 @@ One natural Vietnamese translation. Translate the meaning of idioms, slang and p
       return null;
     }
     async function translate(rawText, rawContext, { signal, onInterim } = {}) {
-      const text = clean(rawText, 1e3), context = clean(rawContext, 400);
+      const text = cleanLayout(rawText, 1e3), context = clean(rawContext, 400);
       if (!text) return NO_TEXT;
       const askAi = (timeout) => byAi(text, context, { timeout, signal }).catch(fail);
       const { quickSource } = await settings.get();
@@ -2655,7 +2672,7 @@ ${style ? `Translation style: ${style}
 Return ONLY a JSON object:
 {"translation": "...", "words": [{"en": "...", "vi": "..."}], "detail": "..."}
 Rules:
-- translation: natural Vietnamese translation of the whole text.
+- translation: natural Vietnamese translation of the whole text.${layoutRule(text)}
 - words: up to 5 hard or useful words/phrases from the text worth learning. "en" is the English word as it appears, "vi" is a short Vietnamese meaning.
 - detail: the template above, filled in Vietnamese for the key expression of the sentence; if the template does not fit, use "Ghi chú: ..." lines instead. One line per item, separate lines with "\\n".
 - Write the keys in this exact order.`;
@@ -2666,7 +2683,7 @@ Rules:
   }
   function isWordMode(text) {
     const t = String(text || "").trim();
-    return !!t && !/[.!?…]/.test(t) && t.split(/\s+/).filter(Boolean).length <= 5;
+    return !!t && !isMultiline(t) && !/[.!?…]/.test(t) && t.split(/\s+/).filter(Boolean).length <= 5;
   }
   function createSelectionTranslator({ ask: ask2, settings }) {
     const cache = /* @__PURE__ */ new Map();
@@ -2705,7 +2722,7 @@ Rules:
       } else {
         const r = await ask2(sentencePrompt2(words), { ...opts, feature: "translate-sentence" });
         const picked = (Array.isArray(r.words) ? r.words : []).slice(0, 5).map((w) => ({ en: clean(w && w.en, 120), vi: clean(w && w.vi, 120) })).filter((w) => w.en && w.vi);
-        out = { ok: true, mode: "sentence", text, translation: clean(r.translation, 4e3), detail: detailText(r.detail), words: picked };
+        out = { ok: true, mode: "sentence", text, translation: readLayout(r.translation, text, 4e3), detail: detailText(r.detail), words: picked };
       }
       cacheSet(cache, ck, out, 100);
       return out;

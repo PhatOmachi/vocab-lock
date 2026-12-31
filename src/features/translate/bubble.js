@@ -1,13 +1,16 @@
 /* Bong bóng dịch: tìm trong danh sách đã lưu, rồi nhờ AI / dịch máy, hiện dần kết quả */
 
-import { clean, wordKey } from '../../core/util/text.js';
+import { clean, cleanLayout, wordKey } from '../../core/util/text.js';
 import { h } from '../../ui/dom.js';
 import { createPlacer } from '../../ui/place.js';
+import { makeResizable, setSize } from '../../ui/resize.js';
 import { closeBtn, message } from '../../ui/widgets.js';
-import { bigText, showError, showNoModel, showQuick, showSaved, showSentence, showStreaming, showWord } from './results.js';
+import { bigText, isLong, showError, showNoModel, showQuick, showSaved, showSentence, showStreaming, showWord } from './results.js';
 import { selectedText, selectionContext, selectionRect } from './selection.js';
 
 const SAVED_MAX = 120; // dài hơn thì chắc chắn không phải một từ đã lưu
+
+const SIZE_KEY = 'bubbleSize'; // { long: { w, h }, short: { w, h } }: cỡ người dùng đã kéo, chữ dài và chữ ngắn nhớ riêng
 
 /** save(từ, { context, pre }): mở hộp lưu từ */
 export function createBubble(ctx, { save }) {
@@ -23,19 +26,26 @@ export function createBubble(ctx, { save }) {
     b.card.remove();
   }
 
+  const loadSizes = () => client.storage.get(SIZE_KEY).then((d) => d[SIZE_KEY] || {}, () => ({}));
+  async function saveSize(kind, size) {
+    const sizes = await loadSizes();
+    await client.storage.set({ [SIZE_KEY]: { ...sizes, [kind]: { ...sizes[kind], ...size } } }).catch(() => {});
+  }
+
   /**
    * text rỗng: lấy chữ đang bôi đen. opts:
    * quick (chỉ nghĩa), deep (AI suy nghĩ kỹ), forceAi (bỏ qua bản đã lưu), prev (bản dịch cũ để đọc trong lúc chờ), context, rect
    */
   async function open(text, opts = {}) {
     if (!stage.claim()) return;
-    text = clean(text || selectedText(), 1000);
+    text = cleanLayout(text || selectedText(), 1000);
     if (!text) return;
     const { quick = false, deep = false, rect = selectionRect() } = opts;
     const context = typeof opts.context === 'string' ? clean(opts.context, 400) : selectionContext(text);
 
     const body = h('div', { class: 'pbody' }), foot = h('div', { class: 'pfoot' });
-    const card = h('div', { class: quick ? 'tpop quick' : 'tpop', role: 'dialog', 'aria-label': 'Dịch nhanh bằng AI' },
+    const kind = isLong(text) ? 'long' : 'short';
+    const card = h('div', { class: `tpop ${kind}${quick ? ' quick' : ''}`, role: 'dialog', 'aria-label': 'Dịch nhanh bằng AI' },
       h('div', { class: 'phead' }, h('h2', { class: 'ptitle' }, text), closeBtn(close)), body, foot);
     const placer = createPlacer(card, rect);
     const b = bubble = {
@@ -48,9 +58,11 @@ export function createBubble(ctx, { save }) {
       }
     };
     const stale = () => bubble !== b;
+    makeResizable(card, { onStart: placer.hold, onEnd: (size) => saveSize(kind, size) });
     const show = (view, ...args) => { view(ctx, b, ...args); placer.now(); };
     host.show(card);
     placer.now();
+    loadSizes().then((sizes) => { if (!stale() && sizes[kind]) { setSize(card, sizes[kind]); placer.now(); } });
 
     if (!opts.forceAi && !deep && text.length <= SAVED_MAX) {
       const saved = await client.getState().then((d) => d.words.find((w) => wordKey(w.en) === wordKey(text)), () => null);

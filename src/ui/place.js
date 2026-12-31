@@ -1,4 +1,5 @@
-const M = 8; // cách mép màn hình và cách chữ
+export const MARGIN = 8; // cách mép màn hình và cách chữ
+const M = MARGIN;
 
 /**
  * Đặt hộp cạnh vùng chữ `rect` (toạ độ khung nhìn). Không có rect hoặc không đủ chỗ thì nằm góc trên bên phải;
@@ -21,10 +22,22 @@ export function placeNear(card, rect, { pin = false } = {}) {
   at(Math.max(M, Math.min(rect.left, vw - w - M)), top);
 }
 
-/** Như trên nhưng tối đa mỗi 150 ms, để hộp không rung khi chữ chảy dần */
+/** Giữ nguyên chỗ, chỉ đẩy lên khi hộp lố mép dưới */
+export function keepInside(card) {
+  const r = card.getBoundingClientRect(), over = r.bottom - (window.innerHeight - M);
+  if (over > 0) card.style.top = `${Math.max(M, r.top - over)}px`;
+}
+
+/** placeNear nhưng tối đa mỗi 150 ms, để hộp không rung khi chữ chảy dần */
 export function createPlacer(card, rect, every = 150) {
-  let last = 0, timer = null;
-  const now = () => { clearTimeout(timer); timer = null; last = Date.now(); placeNear(card, rect); };
+  let last = 0, timer = null, held = false;
+  const now = () => {
+    clearTimeout(timer);
+    timer = null;
+    last = Date.now();
+    if (held) keepInside(card);
+    else placeNear(card, rect);
+  };
   return {
     now,
     soon() {
@@ -32,6 +45,8 @@ export function createPlacer(card, rect, every = 150) {
       if (wait <= 0) now();
       else if (!timer) timer = setTimeout(now, wait);
     },
+    /** Người dùng vừa tự chỉnh hộp: từ giờ không dời về cạnh chữ nữa */
+    hold() { held = true; },
     stop() { clearTimeout(timer); timer = null; }
   };
 }

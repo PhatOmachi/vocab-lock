@@ -3,7 +3,8 @@
 import { llmReady } from '../ai/config.js';
 import { fail } from '../net/http.js';
 import { cacheSet } from '../util/cache.js';
-import { clean, quote } from '../util/text.js';
+import { clean, cleanLayout, quote } from '../util/text.js';
+import { isMultiline, layoutRule, readLayout } from './layout.js';
 
 const QUICK_PATIENCE = 1200; // AI chưa xong sau chừng này (ms) thì hiện tạm bản dịch máy
 const NO_TEXT = { ok: false, error: 'Không có chữ để dịch.' };
@@ -18,7 +19,7 @@ No explanations, no notes.`;
 const sentencePrompt = (text, ctx) =>
 `Translate into Vietnamese: ${quote(text)}
 ${ctx ? `Surrounding text, for context only: ${quote(ctx)}\n` : ''}Return ONLY JSON: {"vi": "..."}
-One natural Vietnamese translation. Translate the meaning of idioms, slang and phrasal verbs, not word by word. No explanations, no notes.`;
+One natural Vietnamese translation. Translate the meaning of idioms, slang and phrasal verbs, not word by word. No explanations, no notes.${layoutRule(text)}`;
 
 /** machines: các nguồn dịch máy theo thứ tự ưu tiên, mỗi nguồn { id, name, ready(), translate(text) } */
 export function createQuickTranslator({ ask, settings, secrets, machines }) {
@@ -30,9 +31,9 @@ export function createQuickTranslator({ ask, settings, secrets, machines }) {
     const ctx = context && context !== text ? context : '';
     const ck = `ai|${text}|${ctx}`;
     if (cache.has(ck)) return cache.get(ck);
-    const short = text.split(/\s+/).length <= 4;
+    const short = !isMultiline(text) && text.split(/\s+/).length <= 4;
     const r = await ask((short ? wordPrompt : sentencePrompt)(text, ctx), { timeout, feature: 'quick', signal, ...(signal ? { onText: () => {} } : {}) }); // stream thì đóng hộp dịch là ngắt được
-    const vi = clean(r.vi, 4000);
+    const vi = readLayout(r.vi, text, 4000);
     if (!vi) return { ok: false, error: 'AI không trả về nghĩa.' };
     const out = answer('ai', text, vi, short ? clean(r.reading, 80) : '');
     cacheSet(cache, ck, out, 200);
@@ -62,7 +63,7 @@ export function createQuickTranslator({ ask, settings, secrets, machines }) {
    * AI lỗi thì trả bản dịch máy kèm aiError để hộp dịch nói rõ lý do.
    */
   async function translate(rawText, rawContext, { signal, onInterim } = {}) {
-    const text = clean(rawText, 1000), context = clean(rawContext, 400);
+    const text = cleanLayout(rawText, 1000), context = clean(rawContext, 400);
     if (!text) return NO_TEXT;
     const askAi = (timeout) => byAi(text, context, { timeout, signal }).catch(fail);
     const { quickSource } = await settings.get();

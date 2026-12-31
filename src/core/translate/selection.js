@@ -3,6 +3,7 @@
 import { translateTemplate } from '../settings/defaults.js';
 import { cacheSet } from '../util/cache.js';
 import { clean, cleanText, quote } from '../util/text.js';
+import { isMultiline, layoutRule, readLayout } from './layout.js';
 import { partialString } from './partial.js';
 import { styleOf, templateRule } from './style.js';
 
@@ -31,7 +32,7 @@ ${style ? `Translation style: ${style}\n` : ''}${templateRule(template)}
 Return ONLY a JSON object:
 {"translation": "...", "words": [{"en": "...", "vi": "..."}], "detail": "..."}
 Rules:
-- translation: natural Vietnamese translation of the whole text.
+- translation: natural Vietnamese translation of the whole text.${layoutRule(text)}
 - words: up to 5 hard or useful words/phrases from the text worth learning. "en" is the English word as it appears, "vi" is a short Vietnamese meaning.
 - detail: the template above, filled in Vietnamese for the key expression of the sentence; if the template does not fit, use "Ghi chú: ..." lines instead. One line per item, separate lines with "\\n".
 - Write the keys in this exact order.`;
@@ -43,10 +44,10 @@ function detailText(d) {
   return cleanText(String(d || '').replace(/\\n/g, '\n'), 1500);
 }
 
-/** Từ/cụm từ ngắn (<= 5 chữ, không có dấu kết câu) -> chế độ "word", còn lại là "sentence" */
+/** Từ/cụm từ ngắn (<= 5 chữ, một dòng, không có dấu kết câu) -> chế độ "word", còn lại là "sentence" */
 function isWordMode(text) {
   const t = String(text || '').trim();
-  return !!t && !/[.!?…]/.test(t) && t.split(/\s+/).filter(Boolean).length <= 5;
+  return !!t && !isMultiline(t) && !/[.!?…]/.test(t) && t.split(/\s+/).filter(Boolean).length <= 5;
 }
 
 export function createSelectionTranslator({ ask, settings }) {
@@ -89,7 +90,7 @@ export function createSelectionTranslator({ ask, settings }) {
       const picked = (Array.isArray(r.words) ? r.words : []).slice(0, 5)
         .map((w) => ({ en: clean(w && w.en, 120), vi: clean(w && w.vi, 120) }))
         .filter((w) => w.en && w.vi);
-      out = { ok: true, mode: 'sentence', text, translation: clean(r.translation, 4000), detail: detailText(r.detail), words: picked };
+      out = { ok: true, mode: 'sentence', text, translation: readLayout(r.translation, text, 4000), detail: detailText(r.detail), words: picked };
     }
     cacheSet(cache, ck, out, 100);
     return out;

@@ -112,5 +112,5 @@ export function partialString(text, key) {
     raw += ch;
     i += 1;
   }
-  return decodeJsonString(raw);
+  return decodeJsonString(raw.replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t')); // model có thể xuống dòng thô
 }

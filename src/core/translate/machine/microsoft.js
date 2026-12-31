@@ -1,7 +1,7 @@
 /* Microsoft Translator (Azure, gói F0 miễn phí 2 triệu ký tự/tháng) */
 
 import { AppError } from '../../net/http.js';
-import { clean } from '../../util/text.js';
+import { clean, cleanLayout } from '../../util/text.js';
 
 const MS_BASE = 'https://api.cognitive.microsofttranslator.com/';
 
@@ -46,19 +46,16 @@ export function createMicrosoft({ http, secrets }) {
         msPost('translate?api-version=3.0&to=vi', text, key, region),
         short ? msPost('dictionary/lookup?api-version=3.0&from=en&to=vi', text, key, region).catch(() => null) : null
       ]);
-      const main = clean(tr && tr[0] && tr[0].translations && tr[0].translations[0] && tr[0].translations[0].text, 4000);
+      const main = cleanLayout(tr && tr[0] && tr[0].translations && tr[0].translations[0] && tr[0].translations[0].text, 4000);
       const terms = [];
       // Bản dịch chính giữ nguyên độ dài (câu/đoạn dài), chỉ nghĩa từ điển mới cắt ngắn
-      const push = (t, max = 200) => {
-        const v = clean(t, max);
-        if (v && !terms.some((x) => x.toLowerCase() === v.toLowerCase())) terms.push(v);
-      };
-      push(main, 4000);
+      const push = (v) => { if (v && !terms.some((x) => x.toLowerCase() === v.toLowerCase())) terms.push(v); };
+      push(main);
       const entries = (dict && dict[0] && Array.isArray(dict[0].translations) ? dict[0].translations : [])
         .filter((e) => e && e.displayTarget && (e.confidence || 0) >= 0.05)
         .sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
-      for (const e of entries) if (terms.length < 3) push(e.displayTarget);
-      const vi = clean(terms.join(', '), 4000);
+      for (const e of entries) if (terms.length < 3) push(clean(e.displayTarget, 200));
+      const vi = terms.join(', ').slice(0, 4000);
       if (!vi) throw new AppError('http', 'Microsoft Translator không trả về nghĩa.');
       return vi;
     }

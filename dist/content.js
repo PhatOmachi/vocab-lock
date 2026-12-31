@@ -11,6 +11,10 @@
 
   // src/core/util/text.js
   var clean = (s, max = 300) => String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, max);
+  var cleanLayout = (s, max = 1e3) => String(s == null ? "" : s).replace(/\r\n?/g, "\n").split("\n").map((l) => {
+    const text = l.replace(/\s+/g, " ").trim(), pad = l.match(/^\s*/)[0].replace(/\t/g, "  ").length;
+    return text && " ".repeat(Math.min(pad - pad % 2, 12)) + text;
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
   var wordKey = (en) => clean(en).toLowerCase();
   var stripAccents = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D");
   function fold(s) {
@@ -1264,7 +1268,8 @@
   var lock_default = "/* Màn hình khóa */\n.blanket{position:fixed;inset:0;pointer-events:auto;display:flex;align-items:center;justify-content:center;padding:16px;\n  background:var(--blanket);animation:fade .15s ease}\n.modal{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--surface-overlay);color:var(--text);\n  border-radius:8px;box-shadow:var(--shadow-overlay);display:flex;flex-direction:column;font-size:14px;line-height:20px;\n  animation:rise .2s cubic-bezier(.15,1,.3,1)}\n.mhead{display:flex;align-items:center;gap:8px;padding:24px 24px 2px}\n.mtitle{margin:0;font-size:20px;line-height:24px;font-weight:600;color:var(--text)}\n.lockinfo{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;color:var(--text-subtlest)}\n.mbody{padding:16px 24px 2px}\n.mfoot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:20px 24px 24px}\n.mfoot .left{margin-right:auto;font-size:12px;line-height:16px;color:var(--text-subtlest)}\n.wordcard{background:var(--surface-sunken);border-radius:6px;padding:20px 16px 16px;text-align:center;margin-bottom:16px}\n.word{font-size:28px;line-height:32px;font-weight:600;color:var(--text);word-break:break-word}\n.word.vi{font-size:22px;line-height:28px}\n.word.small{font-size:24px;line-height:28px}\n.meta{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:12px;line-height:16px;color:var(--text-subtle)}\n.meta .note-text{white-space:pre-line;max-width:100%}\n.sentence{font-size:18px;line-height:28px;color:var(--text);margin:4px 0}\n.blank{display:inline-block;min-width:72px;border-bottom:2px solid var(--brand);margin:0 4px;height:22px;vertical-align:baseline}\n.trans{font-size:12px;line-height:16px;color:var(--text-subtlest);font-style:italic;margin-top:6px}\n.hint{font-size:12px;line-height:16px;color:var(--text-subtlest);margin-top:6px}\n.hint:empty{display:none}\n.hint code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--neutral);color:var(--text);padding:2px 6px;border-radius:3px;\n  font-size:13px;letter-spacing:1px;display:inline-block;margin:2px 0}\n.hint b{color:var(--text)}\n.hint .forgot-tip{margin-top:4px}\n.hint .forgot-tip:first-child{margin-top:0}\n.meaning{font-size:16px;line-height:24px;color:var(--text);margin-top:8px}\n.stats{display:flex;justify-content:center;gap:16px;font-size:12px;line-height:16px;color:var(--text-subtlest);margin-top:12px}\n.stats b{color:var(--text);font-weight:600}\n.choices{display:grid;gap:8px}\n.opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--border);border-radius:3px;\n  background:var(--surface);color:var(--text);font-size:14px;line-height:20px;cursor:pointer;transition:background .1s,border-color .1s}\n.opt:hover{background:var(--surface-hovered);border-color:var(--border-input)}\n.opt .key{width:24px;height:24px;flex:none;border-radius:3px;background:var(--neutral);color:var(--text-subtle);font-size:12px;font-weight:600;\n  display:inline-flex;align-items:center;justify-content:center}\n.opt.wrong{border-color:var(--danger-bold);background:var(--danger-bg);color:var(--danger-text);cursor:not-allowed}\n.opt.right{border-color:var(--success-bold);background:var(--success-bg);color:var(--success-text)}\n.kbd-tip{font-size:12px;color:var(--text-subtlest)}\n.speak{display:flex;flex-direction:column;align-items:center;gap:8px;padding:4px 0 4px}\n.mic-big{width:64px;height:64px;border-radius:50%;border:0;cursor:pointer;background:var(--brand);color:var(--text-inverse);\n  display:inline-flex;align-items:center;justify-content:center;transition:transform .15s,background .15s}\n.mic-big:hover{background:var(--brand-hovered);transform:scale(1.04)}\n.mic-big.rec{background:var(--danger-bold);animation:pulse-red 1.2s infinite}\n.mic-big.busy{background:var(--neutral-hovered);color:var(--text-subtle);cursor:progress}\n.mic-label{font-size:12px;line-height:16px;color:var(--text-subtle);text-align:center}\n.shake{animation:shake .38s}\n";
 
   // src/ui/place.js
-  var M = 8;
+  var MARGIN = 8;
+  var M = MARGIN;
   function placeNear(card, rect, { pin = false } = {}) {
     if (!card) return;
     const vw = window.innerWidth, vh = window.innerHeight;
@@ -1284,13 +1289,18 @@
     }
     at(Math.max(M, Math.min(rect.left, vw - w - M)), top);
   }
+  function keepInside(card) {
+    const r = card.getBoundingClientRect(), over = r.bottom - (window.innerHeight - M);
+    if (over > 0) card.style.top = `${Math.max(M, r.top - over)}px`;
+  }
   function createPlacer(card, rect, every = 150) {
-    let last = 0, timer = null;
+    let last = 0, timer = null, held = false;
     const now = () => {
       clearTimeout(timer);
       timer = null;
       last = Date.now();
-      placeNear(card, rect);
+      if (held) keepInside(card);
+      else placeNear(card, rect);
     };
     return {
       now,
@@ -1298,6 +1308,10 @@
         const wait = every - (Date.now() - last);
         if (wait <= 0) now();
         else if (!timer) timer = setTimeout(now, wait);
+      },
+      /** Người dùng vừa tự chỉnh hộp: từ giờ không dời về cạnh chữ nữa */
+      hold() {
+        held = true;
       },
       stop() {
         clearTimeout(timer);
@@ -1939,9 +1953,68 @@
     } });
   }
 
+  // src/ui/resize.js
+  var MIN_W = 240;
+  var MIN_H = 140;
+  var EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+  var between = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+  function setSize(card, { w, h: height } = {}) {
+    if (w) card.style.setProperty("--w", `${w}px`);
+    if (height) card.style.setProperty("--h", `${height}px`);
+  }
+  function makeResizable(card, { onStart = () => {
+  }, onEnd = () => {
+  } } = {}) {
+    function begin(e, edge) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const grip = e.currentTarget, r = card.getBoundingClientRect(), size = {};
+      grip.setPointerCapture(e.pointerId);
+      onStart();
+      const move = (ev) => {
+        const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY;
+        if (/e/.test(edge)) size.w = between(r.width + dx, MIN_W, window.innerWidth - MARGIN - r.left);
+        if (/w/.test(edge)) {
+          size.w = between(r.width - dx, MIN_W, r.right - MARGIN);
+          card.style.left = `${r.right - size.w}px`;
+        }
+        if (/s/.test(edge)) size.h = between(r.height + dy, MIN_H, window.innerHeight - MARGIN - r.top);
+        if (/n/.test(edge)) {
+          size.h = between(r.height - dy, MIN_H, r.bottom - MARGIN);
+          card.style.top = `${r.bottom - size.h}px`;
+        }
+        setSize(card, size);
+        if (size.h) card.style.height = `${size.h}px`;
+        else keepInside(card);
+      };
+      const end = () => {
+        for (const [type, fn] of LISTEN) grip.removeEventListener(type, fn);
+        if (size.w || size.h) onEnd(size);
+      };
+      const LISTEN = [["pointermove", move], ["pointerup", end], ["pointercancel", end]];
+      for (const [type, fn] of LISTEN) grip.addEventListener(type, fn);
+    }
+    card.append(...EDGES.map((edge) => h("div", { class: `rz ${edge}`, "aria-hidden": "true", onpointerdown: (e) => begin(e, edge), onmousedown: (e) => e.preventDefault() })));
+  }
+
   // src/features/translate/results.js
   var spacer = () => h("span", { class: "grow" });
-  var bigText = (text) => h("div", { class: String(text || "").length > 90 ? "tbig long" : "tbig" }, text);
+  var isLong = (text) => String(text || "").length > 90 || /\n/.test(text || "");
+  function textLines(text) {
+    let gap = false;
+    return text.split("\n").map((line) => {
+      if (!line.trim()) {
+        gap = true;
+        return null;
+      }
+      const [, pad, mark, rest] = line.match(/^( *)(?:(\d{1,3}[.)]|[-–•*])\s+)?(.*)$/);
+      const el = h("div", { class: `ln${mark ? " li" : ""}${gap ? " gap" : ""}` }, mark ? h("span", { class: "mk" }, /\d/.test(mark) ? mark : "•") : null, mark ? h("span", {}, rest) : rest);
+      if (pad) el.style.paddingLeft = `${pad.length * 8}px`;
+      gap = false;
+      return el;
+    });
+  }
+  var bigText = (text) => h("div", { class: isLong(text) ? "tbig long" : "tbig" }, .../\n/.test(text || "") ? textLines(text) : [text]);
   function detailBlock(detail) {
     const lines = String(detail || "").split("\n").map((l) => l.trim()).filter(Boolean);
     if (!lines.length) return null;
@@ -2046,8 +2119,8 @@
     return (text) => {
       if (!line) fill(b.body, line = bigText(""), message("ai", "Đang tải chi tiết…", { loading: true }));
       const next = bigText(text);
-      line.className = next.className;
-      line.textContent = text;
+      line.replaceWith(next);
+      line = next;
     };
   }
 
@@ -2064,15 +2137,50 @@
     const list2 = scope.matches("vl-s") ? [scope] : [...scope.querySelectorAll("vl-s")].filter((s) => range.intersectsNode(s));
     return list2.map((s) => s.getAttribute("data-en") || "").filter(Boolean).join(" ") || null;
   }
-  function selectedText() {
-    const sel = window.getSelection();
-    return (translatedSource(sel) || String(sel || "")).trim();
+  function numberOf(li, ol) {
+    const items = [...ol.children].filter((n2) => n2.localName === "li");
+    let n = ol.hasAttribute("start") ? ol.start : ol.reversed ? items.length : 1;
+    for (const it of items) {
+      if (it.hasAttribute("value")) n = it.value;
+      if (it === li) break;
+      n += ol.reversed ? -1 : 1;
+    }
+    return n;
   }
-  var selectedSource = () => translatedSource(window.getSelection());
+  function withListMarkers(text, range) {
+    const lines = text.split("\n"), flat = lines.map((l) => clean(l, Infinity));
+    const root = elementOf(range.commonAncestorContainer);
+    if (!root || text.length > MAX || flat.filter(Boolean).length < 2) return text;
+    let from = 0;
+    for (const li of root.querySelectorAll("li")) {
+      if (!range.intersectsNode(li) || getComputedStyle(li).listStyleType === "none") continue;
+      const first = (li.innerText || "").split("\n").map((l) => clean(l, Infinity)).find(Boolean);
+      if (!first) continue;
+      const cutStart = li.contains(range.startContainer), cutEnd = li.contains(range.endContainer);
+      const i = flat.findIndex((l, k) => k >= from && l && (l === first || cutStart && first.endsWith(l) || cutEnd && first.startsWith(l)));
+      if (i < 0) continue;
+      let depth = 0;
+      for (let p = li.parentElement; p && p !== root && root.contains(p); p = p.parentElement) if (p.localName === "li") depth++;
+      const list2 = li.parentElement;
+      lines[i] = `${"  ".repeat(depth)}${list2 && list2.localName === "ol" ? `${numberOf(li, list2)}.` : "-"} ${flat[i]}`;
+      from = i + 1;
+    }
+    return lines.join("\n");
+  }
+  function selectedText() {
+    const sel = window.getSelection(), source = translatedSource(sel);
+    if (source) return source;
+    return (sel && sel.rangeCount ? withListMarkers(String(sel), sel.getRangeAt(0)) : "").trim();
+  }
+  function sourceOf(text) {
+    const sel = window.getSelection(), squash = (s) => String(s || "").replace(/\s+/g, "");
+    return translatedSource(sel) || (squash(text) === squash(sel) ? "" : text || "");
+  }
   function selectionContext(text) {
     try {
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || !text) return "";
+      if (text.includes("\n")) text = clean(String(sel), Infinity);
       let el = elementOf(sel.getRangeAt(0).commonAncestorContainer), ctx = "";
       for (let i2 = 0; i2 < 5 && el; i2++, el = el.parentElement) {
         ctx = clean(el.innerText || el.textContent || "", Infinity);
@@ -2103,7 +2211,7 @@
       if (isOurs(node) || inEditable(node)) return null;
       const raw = selectedText();
       if (!raw || raw.length > MAX) return null;
-      const text = clean(raw, MAX);
+      const text = cleanLayout(raw, MAX);
       const rects = range.getClientRects();
       const last = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
       return text && visible(last) ? { text, context: selectionContext(text), rect: box(last) } : null;
@@ -2114,6 +2222,7 @@
 
   // src/features/translate/bubble.js
   var SAVED_MAX = 120;
+  var SIZE_KEY = "bubbleSize";
   function createBubble(ctx, { save }) {
     const { client, send, session, host, stage } = ctx;
     let bubble = null;
@@ -2125,16 +2234,23 @@
       if (b.stream) b.stream.cancel();
       b.card.remove();
     }
+    const loadSizes = () => client.storage.get(SIZE_KEY).then((d) => d[SIZE_KEY] || {}, () => ({}));
+    async function saveSize(kind, size) {
+      const sizes = await loadSizes();
+      await client.storage.set({ [SIZE_KEY]: { ...sizes, [kind]: { ...sizes[kind], ...size } } }).catch(() => {
+      });
+    }
     async function open(text, opts = {}) {
       if (!stage.claim()) return;
-      text = clean(text || selectedText(), 1e3);
+      text = cleanLayout(text || selectedText(), 1e3);
       if (!text) return;
       const { quick = false, deep = false, rect = selectionRect() } = opts;
       const context = typeof opts.context === "string" ? clean(opts.context, 400) : selectionContext(text);
       const body = h("div", { class: "pbody" }), foot = h("div", { class: "pfoot" });
+      const kind = isLong(text) ? "long" : "short";
       const card = h(
         "div",
-        { class: quick ? "tpop quick" : "tpop", role: "dialog", "aria-label": "Dịch nhanh bằng AI" },
+        { class: `tpop ${kind}${quick ? " quick" : ""}`, role: "dialog", "aria-label": "Dịch nhanh bằng AI" },
         h("div", { class: "phead" }, h("h2", { class: "ptitle" }, text), closeBtn(close)),
         body,
         foot
@@ -2164,12 +2280,19 @@
         }
       };
       const stale = () => bubble !== b;
+      makeResizable(card, { onStart: placer.hold, onEnd: (size) => saveSize(kind, size) });
       const show = (view, ...args) => {
         view(ctx, b, ...args);
         placer.now();
       };
       host.show(card);
       placer.now();
+      loadSizes().then((sizes) => {
+        if (!stale() && sizes[kind]) {
+          setSize(card, sizes[kind]);
+          placer.now();
+        }
+      });
       if (!opts.forceAi && !deep && text.length <= SAVED_MAX) {
         const saved = await client.getState().then((d) => d.words.find((w) => wordKey(w.en) === wordKey(text)), () => null);
         if (stale()) return;
@@ -2253,7 +2376,7 @@
   }
 
   // src/features/translate/translate.css
-  var translate_default = "/* Nút dịch nhanh cạnh chữ bôi đen + bong bóng dịch */\n.qbtn{position:fixed;width:30px;height:30px;flex:none;border:0;border-radius:50%;padding:0;cursor:pointer;pointer-events:auto;\n  display:inline-flex;align-items:center;justify-content:center;background:var(--brand);color:var(--text-inverse);\n  box-shadow:var(--shadow-overlay);animation:rise .12s cubic-bezier(.15,1,.3,1)}\n.qbtn:hover{background:var(--brand-hovered)}\n.qbtn:focus-visible{outline:2px solid var(--border-focused);outline-offset:2px}\n.tpop{position:fixed;width:min(360px,calc(100vw - 16px));max-height:70vh;overflow:auto;pointer-events:auto;\n  background:var(--surface-overlay);color:var(--text);border-radius:8px;box-shadow:var(--shadow-overlay);font-size:14px;line-height:20px;\n  animation:drop .18s cubic-bezier(.15,1,.3,1)}\n.tpop .ptitle{word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n.tpop .pfoot{flex-wrap:wrap;row-gap:8px}\n/* đầu + chân cố định, chỉ thân cuộn: nội dung dài không bị che, luôn thấy nút Lưu/Chi tiết */\n.tpop{display:flex;flex-direction:column;overflow:hidden}\n.tpop .phead,.tpop .pfoot{flex:none}\n.tpop .pbody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:4px;\n  scrollbar-width:thin;scrollbar-color:var(--text-subtlest) transparent}\n.tpop .pbody::-webkit-scrollbar{width:8px}\n.tpop .pbody::-webkit-scrollbar-thumb{background:var(--text-subtlest);border-radius:4px}\n.tpop.quick{width:min(300px,calc(100vw - 16px))}\n.tmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}\n.tbig{font-size:20px;line-height:28px;font-weight:600;color:var(--text);word-break:break-word;margin-top:4px}\n.tbig.long{font-size:15px;line-height:22px;font-weight:500}\n.detail{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:13px;line-height:20px;color:var(--text-subtle)}\n.detail .dl b{color:var(--text);font-weight:600}\n";
+  var translate_default = '/* Nút dịch nhanh cạnh chữ bôi đen + bong bóng dịch */\n.qbtn{position:fixed;width:30px;height:30px;flex:none;border:0;border-radius:50%;padding:0;cursor:pointer;pointer-events:auto;\n  display:inline-flex;align-items:center;justify-content:center;background:var(--brand);color:var(--text-inverse);\n  box-shadow:var(--shadow-overlay);animation:rise .12s cubic-bezier(.15,1,.3,1)}\n.qbtn:hover{background:var(--brand-hovered)}\n.qbtn:focus-visible{outline:2px solid var(--border-focused);outline-offset:2px}\n.tpop{position:fixed;width:min(var(--w,360px),calc(100vw - 16px));max-height:min(var(--h,70vh),calc(100vh - 16px));overflow:auto;pointer-events:auto;\n  background:var(--surface-overlay);color:var(--text);border-radius:8px;box-shadow:var(--shadow-overlay);font-size:14px;line-height:20px;\n  animation:drop .18s cubic-bezier(.15,1,.3,1)}\n.tpop .ptitle{word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n.tpop .pfoot{flex-wrap:wrap;row-gap:8px}\n/* đầu + chân cố định, chỉ thân cuộn: nội dung dài không bị che, luôn thấy nút Lưu/Chi tiết */\n.tpop{display:flex;flex-direction:column;overflow:hidden}\n.tpop .phead,.tpop .pfoot{flex:none}\n.tpop .pbody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:4px;\n  margin-right:6px;padding-right:10px; /* chừa mép phải để kéo, không đè lên thanh cuộn */\n  scrollbar-width:thin;scrollbar-color:var(--text-subtlest) transparent}\n.tpop .pbody::-webkit-scrollbar{width:8px}\n.tpop .pbody::-webkit-scrollbar-thumb{background:var(--text-subtlest);border-radius:4px}\n.tpop.quick{width:min(var(--w,300px),calc(100vw - 16px))}\n.tpop.long{width:min(var(--w,480px),calc(100vw - 16px))}\n/* tay kéo đổi cỡ: bốn cạnh, bốn góc; hai góc dưới có vạch cho dễ thấy */\n.rz{position:absolute;touch-action:none;user-select:none}\n.rz.n,.rz.s{left:0;right:0;height:6px;cursor:ns-resize}\n.rz.e,.rz.w{top:0;bottom:0;width:6px;cursor:ew-resize}\n.rz.n{top:0}.rz.s{bottom:0}.rz.e{right:0}.rz.w{left:0}\n.rz.ne,.rz.nw,.rz.se,.rz.sw{width:14px;height:14px}\n.rz.ne{top:0;right:0;cursor:nesw-resize}.rz.nw{top:0;left:0;cursor:nwse-resize}\n.rz.se{bottom:0;right:0;cursor:nwse-resize}.rz.sw{bottom:0;left:0;cursor:nesw-resize}\n.rz.se::after,.rz.sw::after{content:"";position:absolute;bottom:4px;width:6px;height:6px;border:solid var(--text-subtlest);opacity:.7}\n.rz.se::after{right:4px;border-width:0 2px 2px 0;border-bottom-right-radius:3px}\n.rz.sw::after{left:4px;border-width:0 0 2px 2px;border-bottom-left-radius:3px}\n.rz:hover::after{opacity:1;border-color:var(--brand)}\n.tmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--text-subtle);margin-top:2px}\n.tbig{font-size:20px;line-height:28px;font-weight:600;color:var(--text);word-break:break-word;margin-top:4px}\n.tbig.long{font-size:15px;line-height:22px;font-weight:500}\n.tbig .gap,.tbig .li+.ln:not(.li){margin-top:10px}\n.tbig .li{display:flex;gap:8px;margin-top:4px}\n.tbig .li.gap{margin-top:10px}\n.tbig .mk{flex:none;min-width:14px;color:var(--text-subtle)}\n.tbig .li>:last-child{min-width:0}\n.detail{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:13px;line-height:20px;color:var(--text-subtle)}\n.detail .dl b{color:var(--text);font-weight:600}\n';
 
   // src/features/translate/triggers.js
   var DOUBLE_MS = 400;
@@ -2770,7 +2893,7 @@
       },
       openTranslate({ text, quick }) {
         if (quick && !text && page.caption && !String(window.getSelection() || "").trim()) page.caption();
-        else bubble.open(selectedSource() || text, { quick: !!quick });
+        else bubble.open(sourceOf(text), { quick: !!quick });
       },
       startOcr: ocr.start
     };

@@ -92,6 +92,10 @@ export async function consumeSSE(res, onDelta) {
   return acc;
 }
 
+/** Model hay xuống dòng thô ngay trong chuỗi JSON (sai chuẩn nên JSON.parse từ chối): đổi thành \\n, \\t */
+const escapeBreaks = (s) => s.replace(/"(?:[^"\\]|\\[\s\S])*"/g,
+  (str) => str.replace(/\r\n?/g, '\n').replace(/\n/g, '\\n').replace(/\t/g, '\\t'));
+
 /** JSON trong câu trả lời, kể cả khi model bọc ``` hoặc viết thêm chữ xung quanh */
 export function parseJsonLoose(s) {
   s = String(s || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
@@ -99,7 +103,8 @@ export function parseJsonLoose(s) {
   try { return JSON.parse(s); } catch (e) { /* thử cắt phần JSON */ }
   const a = s.indexOf('{'), b = s.lastIndexOf('}');
   if (a >= 0 && b > a) {
-    try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { /* bỏ qua */ }
+    const body = s.slice(a, b + 1);
+    for (const fix of [String, escapeBreaks]) try { return JSON.parse(fix(body)); } catch (e) { /* thử cách sau */ }
   }
   throw new AppError('parse', 'Model trả lời không đúng định dạng JSON — thử model khác.');
 }

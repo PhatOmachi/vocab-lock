@@ -27,6 +27,8 @@ Bôi đen chữ rồi nhấn **Alt + W**. Bong bóng nhỏ hiện nghĩa, nút l
 
 - **Lưu** mở hộp lưu từ. Có AI thì hộp này điền luôn nghĩa chính xác, cách đọc, ví dụ.
 - **Chi tiết** chuyển sang bản dịch đầy đủ bằng AI.
+- Bôi đen nhiều đoạn hay danh sách thì bản dịch cũng chia đoạn, đánh số, gạch đầu dòng như bản gốc.
+- Kéo cạnh hoặc góc để đổi cỡ bong bóng. Vocab Lock nhớ cỡ cho lần sau, chữ ngắn và chữ dài nhớ riêng. Bản dịch đầy đủ cũng vậy.
 - Cách đọc kiểu Việt đổi tự động từ phiên âm (ví dụ `/ˈaɪsəleɪtɪd/` → `AI-xơ-lây-tịt`), chỉ gần đúng.
 
 **Nghĩa lấy từ đâu?** Có [key Microsoft Translator](cau-hinh-ai.md#microsoft-translator) thì dùng Microsoft, từ ngắn hiện 2–3 nghĩa. Chưa có key hoặc Microsoft lỗi thì dùng Google Dịch miễn phí. Cả hai lỗi mới tới AI.

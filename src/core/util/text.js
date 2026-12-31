@@ -4,6 +4,12 @@ export const clean = (s, max = 300) => String(s == null ? '' : s).replace(/\s+/g
 /** Như clean nhưng giữ xuống dòng (dùng cho ghi chú): gộp khoảng trắng trong từng dòng, tối đa 1 dòng trống liên tiếp */
 export const cleanText = (s, max = 1000) => String(s == null ? '' : s).replace(/\r\n?/g, '\n').split('\n')
   .map((l) => l.replace(/[ \t\f\v\u00a0]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+/** Như cleanText nhưng giữ cả thụt lề đầu dòng (chẵn 2 dấu cách): chữ nhiều đoạn, có danh sách, để dịch */
+export const cleanLayout = (s, max = 1000) => String(s == null ? '' : s).replace(/\r\n?/g, '\n').split('\n')
+  .map((l) => {
+    const text = l.replace(/\s+/g, ' ').trim(), pad = l.match(/^\s*/)[0].replace(/\t/g, '  ').length;
+    return text && ' '.repeat(Math.min(pad - pad % 2, 12)) + text;
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
 /** Khoá nhận diện một từ: không phân biệt hoa thường, khoảng trắng */
 export const wordKey = (en) => clean(en).toLowerCase();
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

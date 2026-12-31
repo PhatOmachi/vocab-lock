@@ -8,7 +8,7 @@ import ocrCss from '../features/ocr/ocr.css';
 import { createSaveBox } from '../features/save-word/save-box.js';
 import { createBubble } from '../features/translate/bubble.js';
 import { createQuickButton } from '../features/translate/quick-button.js';
-import { selectedSource, selectionContext } from '../features/translate/selection.js';
+import { selectionContext, sourceOf } from '../features/translate/selection.js';
 import translateCss from '../features/translate/translate.css';
 import { listenTriggers } from '../features/translate/triggers.js';
 import { createChromeClient } from '../platform/chrome/client.js';
@@ -59,7 +59,7 @@ function start() {
     },
     openTranslate({ text, quick }) {
       if (quick && !text && page.caption && !String(window.getSelection() || '').trim()) page.caption();
-      else bubble.open(selectedSource() || text, { quick: !!quick });
+      else bubble.open(sourceOf(text), { quick: !!quick });
     },
     startOcr: ocr.start
   };

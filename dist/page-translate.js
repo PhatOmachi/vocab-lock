@@ -445,7 +445,8 @@
   var isTyping = (t) => !!t && t.nodeType === 1 && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
 
   // src/ui/place.js
-  var M = 8;
+  var MARGIN = 8;
+  var M = MARGIN;
   function placeNear(card, rect, { pin = false } = {}) {
     if (!card) return;
     const vw = window.innerWidth, vh = window.innerHeight;

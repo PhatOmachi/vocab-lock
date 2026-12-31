@@ -1,5 +1,5 @@
 import { fail } from '../net/http.js';
-import { clean } from '../util/text.js';
+import { clean, cleanLayout } from '../util/text.js';
 
 /* Lệnh dùng và cấu hình AI. ctx.signal / ctx.onPart chỉ có khi gọi qua kênh trả lời dần. */
 const NOT_FOUND = { ok: false, error: 'Không tìm thấy từ.' };
@@ -18,7 +18,7 @@ export const aiCommands = ({ ai, learner, translateSelection, page, quick, words
     return { ok: true, ...(await learner.explain(en, clean(m.vi, 300), clean(m.context, 400))) };
   },
 
-  aiTranslate: (m, { signal, onPart } = {}) => translateSelection(clean(m.text, 1000), clean(m.context, 400),
+  aiTranslate: (m, { signal, onPart } = {}) => translateSelection(cleanLayout(m.text, 1000), clean(m.context, 400),
     { style: m.style, instructions: m.instructions, template: m.template, deep: m.deep }, { signal, onPartial: onPart }),
 
   aiQuickMeaning: (m, { signal, onPart } = {}) => quick.translate(m.text, m.context,
